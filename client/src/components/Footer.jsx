@@ -34,7 +34,7 @@ const Footer = () => {
         </div>
       </div>
       <p className="py-4 text-center text-sm md:text-base text-gray-500/80">
-        © 2025 Blogsy. All Rights Reserved. Made with ❤️ by Abhishek Kumar.
+        © {new Date().getFullYear()} Blogsy. All Rights Reserved. Made with ❤️ by Abhishek Kumar.
       </p>
     </div>
   );
