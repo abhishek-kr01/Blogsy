@@ -1,4 +1,5 @@
 package-lock.json
+/results.sarif
 .pw-browsers/
 next-env.d.ts
 client/src/assets/**
