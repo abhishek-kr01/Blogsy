@@ -1,0 +1,10 @@
+package-lock.json
+.pw-browsers/
+next-env.d.ts
+client/src/assets/**
+client/vercel.json
+server/vercel.json
+docs/product/PRD.md
+docs/technical/TRD.md
+docs/technical/SDD.md
+docs/design/*.md

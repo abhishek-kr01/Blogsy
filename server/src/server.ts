@@ -1,0 +1,124 @@
+import { createServer } from "node:http";
+import type { Duplex } from "node:stream";
+import { fileURLToPath } from "node:url";
+import pino from "pino";
+import { createApp } from "./app.ts";
+import { createDatabase } from "./config/database.ts";
+import { loadEnv } from "./config/env.ts";
+
+const dev = process.argv.includes("--dev");
+const env = loadEnv(process.env, dev);
+Object.assign(process.env, { NODE_ENV: dev ? "development" : "production" });
+// This process owns signal handling for both frameworks and the listener.
+process.env.NEXT_MANUAL_SIG_HANDLE = "true";
+
+const logger = pino({ level: env.logLevel });
+const database = createDatabase(env, logger);
+const httpServer = createServer();
+// Next exposes a CommonJS factory at runtime and an ESM default in its types.
+const { default: nextModule } = await import("next");
+const next = nextModule as unknown as typeof import("next").default;
+const frontend = next({
+  dev,
+  dir: fileURLToPath(new URL("../../client/", import.meta.url)),
+  hostname: "0.0.0.0",
+  port: env.port,
+  httpServer,
+});
+
+let draining = false;
+const upgraded = new Set<Duplex>();
+httpServer.prependListener("upgrade", (_request, socket) => {
+  upgraded.add(socket);
+  socket.once("close", () => upgraded.delete(socket));
+});
+
+async function shutdown(signal: string) {
+  if (draining) return;
+  draining = true;
+  logger.info({ signal }, "Shutting down");
+  const deadline = setTimeout(() => {
+    logger.error("Graceful shutdown deadline exceeded");
+    httpServer.closeAllConnections();
+    process.exit(1);
+  }, 10_000);
+  deadline.unref();
+
+  try {
+    const drained = new Promise<void>((resolve, reject) => {
+      httpServer.close((error) => {
+        if (
+          error &&
+          (error as NodeJS.ErrnoException).code !== "ERR_SERVER_NOT_RUNNING"
+        )
+          reject(error);
+        else resolve();
+      });
+    });
+    // HTTP close waits for upgraded sockets but does not close them itself.
+    httpServer.removeAllListeners("upgrade");
+    httpServer.on("upgrade", (_request, socket) => socket.destroy());
+    for (const socket of upgraded) socket.destroy();
+
+    await drained;
+    const cleanup = await Promise.allSettled([
+      frontend.close(),
+      database.close(),
+    ]);
+    if (cleanup.some((result) => result.status === "rejected")) {
+      throw new Error("Resource cleanup failed");
+    }
+    logger.info("Shutdown complete");
+  } catch {
+    logger.error("Graceful shutdown failed");
+    process.exitCode = 1;
+  }
+  await new Promise<void>((resolve) => {
+    logger.flush((error) => {
+      if (error) process.exitCode = 1;
+      resolve();
+    });
+  });
+  clearTimeout(deadline);
+  // Next dev can leave background handles after its close promise resolves.
+  process.exit();
+}
+
+try {
+  await frontend.prepare();
+  const handle = frontend.getRequestHandler();
+  const app = createApp({
+    logger,
+    trustProxyHops: env.trustProxyHops,
+    isReady: database.isReady,
+    render: (request, response) => handle(request, response),
+  });
+  httpServer.on("request", (request, response) => {
+    if (draining) {
+      response.writeHead(503, { Connection: "close" }).end();
+      return;
+    }
+    app(request, response);
+  });
+  await new Promise<void>((resolve, reject) => {
+    httpServer.once("error", reject);
+    httpServer.listen(env.port, "0.0.0.0", () => {
+      httpServer.off("error", reject);
+      resolve();
+    });
+  });
+  process.on("SIGTERM", () => void shutdown("SIGTERM"));
+  process.on("SIGINT", () => void shutdown("SIGINT"));
+  if (process.platform === "win32") {
+    process.on("SIGBREAK", () => void shutdown("SIGBREAK"));
+  }
+  logger.info({ port: env.port, appEnv: env.appEnv }, "Blogsy is listening");
+  if (env.mongoUri && !(await database.isReady()) && !draining) {
+    logger.warn("MongoDB is unavailable; readiness remains false");
+  }
+} catch (error) {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code;
+  logger.fatal({ code }, "Blogsy failed to start");
+  process.exitCode = 1;
+  await shutdown("startup failure");
+}
