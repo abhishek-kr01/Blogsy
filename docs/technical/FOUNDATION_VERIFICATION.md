@@ -58,7 +58,16 @@ The manifests and [root lockfile](../../package-lock.json) record exact direct a
 | Backend and contracts | Express 5.3.0, Mongoose 9.13.2, Pino 10.4.0, Zod 4.6.7, mongodb-connection-string-url 7.0.3, server-only 0.0.1                                                                                               |
 | Quality and tests     | TypeScript 6.0.3, ESLint 10.16.0, @eslint/js 10.0.1, Next ESLint plugin 16.5.0, React Hooks ESLint plugin 7.1.1, typescript-eslint 8.74.0, Prettier 3.10.2, Vitest 5.1.2, Supertest 7.3.2, Playwright 1.65.2 |
 
+## Git and hosted CI closure
+
+- The [foundation commit](https://github.com/abhishek-kr01/Blogsy/commit/ac5ad340cbb11682aaa8663a286aaedf81a82bf8) contains the approved M0 implementation and all three review remediations. The pre-commit scope review included untracked files. Gitleaks found no leaks, and the six staged specifications matched the original attachments byte for byte.
+- The [first hosted run](https://github.com/abhishek-kr01/Blogsy/actions/runs/47193477609) stopped at formatting because the Gitleaks action produced a root-level `results.sarif` report. The [CI correction](https://github.com/abhishek-kr01/Blogsy/commit/5a5715c2d46eb6aa4eceae78e5a77ddbe074a879) excludes that generated file from Git and Prettier. Gitleaks and Prettier both ran in the successful workflow.
+- The [successful hosted run](https://github.com/abhishek-kr01/Blogsy/actions/runs/47193823803) passed dependency installation, dependency audit, formatting, ESLint, strict type checking, 14 unit tests, 8 integration tests, the production build, and 4 Playwright tests. The hosted audit reported zero vulnerabilities.
+- The remote `dev` branch tracks the M0 work. Local `main`, GitHub `main`, and GitHub's published `v1.0.0` all resolve to `ff85d558d10787e59f28f1913db57536b411a470`. The annotated tag object is `6a6177e5a275d26070285109c234716e78276521` on both local and remote.
+- GitHub recorded Vercel previews for the dev pushes. Its latest production deployment records for both V1 projects, `4520574643` and `4520574637`, still pointed to the V1 baseline after the branch and tag pushes.
+
 ## Outstanding verification
 
-- GitHub Actions is configured. Its hosted workflow awaits the first authorized push or pull request.
-- Render ingress and shutdown, Atlas credentials and network rules, R2 visibility gating, and other live provider checks remain open. The approved custom server uses the standard Next.js build and excludes standalone output. The current local HTTP and browser results support keeping the approved topology.
+- **Render, M8 release readiness.** Verify staging ingress, bind port, deploy health checks, and graceful shutdown.
+- **MongoDB Atlas, M2 identity and M8 release readiness.** Verify network access, least-privilege credentials, and database isolation in staging, then verify the production configuration before rollout.
+- **Cloudflare R2, M3 publishing and M8 release readiness.** Verify bucket permissions, private and public asset behavior, and the live-publication visibility gate.
