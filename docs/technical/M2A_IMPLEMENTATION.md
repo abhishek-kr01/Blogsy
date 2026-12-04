@@ -67,6 +67,10 @@ The initial implementation rerun addressed a locator that matched both the appli
 - **P2, fixed.** Verification feedback now follows the active email link. Opening a resent link in the same tab shows its password prompt even after a previous resend confirmation.
 - **P2, fixed.** The email worker sends malformed or ambiguous provider success responses to reconciliation instead of recording confirmed provider acceptance.
 
+### Hosted CI and closure
+
+M2A is complete on `dev`. Foundation CI passed for `f063fb4b8cc94dae21d2be3c6cad1a209c6c37d1`, including clean installation, Gitleaks, dependency audit, Prettier, ESLint, strict TypeScript, unit tests, real MongoDB replica-set integration tests, production build, and Playwright. The test counts above are from local runs. GitHub reported zero deployment records for the implementation commit. [Hosted Foundation CI](https://github.com/abhishek-kr01/Blogsy/actions/runs/47422079274)
+
 Live Atlas, Resend inbox and domain verification, Render ingress and equivalent deployed-memory measurements remain open. Native-device and manual screen-reader limitations from M1 carry forward. Recommended M2B scope is reader profile and account security settings, session listing/revocation, and Google OIDC with explicit ownership proof for account linking. Studio authentication, owner bootstrap and MFA stay in M2C.
 
 ## Changed files
