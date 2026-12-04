@@ -13,19 +13,9 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    services:
-      mongo:
-        image: mongo:8.0
-        ports:
-          - 27017:27017
-        options: >-
-          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping: 1}).ok'"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
     env:
       NEXT_TELEMETRY_DISABLED: "1"
-      BLOGSY_TEST_MONGODB_URI: mongodb://127.0.0.1:27017/blogsy_v2_test
+      BLOGSY_TEST_MONGODB_URI: mongodb://127.0.0.1:27017/blogsy_v2_test?replicaSet=blogsy_ci
     steps:
       - uses: actions/checkout@v6
         with:
@@ -45,6 +35,12 @@ jobs:
       - run: npm run lint
       - run: npm run typecheck
       - run: npm run test:unit
+      - name: Start isolated MongoDB replica set
+        run: |
+          docker run --detach --name blogsy-ci-mongo -p 127.0.0.1:27017:27017 mongo:8.0 --replSet blogsy_ci --bind_ip_all
+          timeout 50s bash -c 'until docker exec blogsy-ci-mongo mongosh --quiet --eval "db.adminCommand({ping:1})" >/dev/null 2>&1; do sleep 1; done'
+          docker exec blogsy-ci-mongo mongosh --quiet --eval 'rs.initiate({_id:"blogsy_ci",members:[{_id:0,host:"localhost:27017"}]})'
+          timeout 30s bash -c 'until docker exec blogsy-ci-mongo mongosh --quiet --eval "quit(db.hello().isWritablePrimary ? 0 : 1)"; do sleep 1; done'
       - run: npm run test:integration
       - run: npm run build
       - run: npm exec -- playwright install --with-deps chromium

@@ -1,13 +1,29 @@
 import type { ReactNode } from "react";
+import type { ReaderAccount } from "@blogsy/shared";
 import { AccountControls } from "./account-controls";
 import { libraryDestinations } from "./library-destinations";
 import { ShellLink } from "./navigation";
 import { PublicHeader } from "./public-shell";
+import { ReaderAccountMenu } from "./reader-account";
 
-export function LibraryShell({ children }: { children: ReactNode }) {
+export function LibraryShell({
+  children,
+  account,
+}: {
+  children: ReactNode;
+  account?: ReaderAccount;
+}) {
   return (
     <>
-      <PublicHeader account={<AccountControls />} />
+      <PublicHeader
+        account={
+          account ? (
+            <ReaderAccountMenu displayName={account.displayName} />
+          ) : (
+            <AccountControls />
+          )
+        }
+      />
       <main
         id="main"
         tabIndex={-1}
@@ -23,15 +39,17 @@ export function LibraryShell({ children }: { children: ReactNode }) {
           aria-label="My Library"
           className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-1 border-b border-border pb-3 sm:flex sm:flex-wrap"
         >
-          {libraryDestinations.map(({ section, label }) => (
-            <ShellLink
-              key={section}
-              href={section ? `/my-library/${section}` : "/my-library"}
-              className="min-w-0 [overflow-wrap:anywhere]"
-            >
-              {label}
-            </ShellLink>
-          ))}
+          {libraryDestinations
+            .filter(({ section }) => !account || !section)
+            .map(({ section, label }) => (
+              <ShellLink
+                key={section}
+                href={section ? `/my-library/${section}` : "/my-library"}
+                className="min-w-0 [overflow-wrap:anywhere]"
+              >
+                {label}
+              </ShellLink>
+            ))}
         </nav>
         {children}
       </main>

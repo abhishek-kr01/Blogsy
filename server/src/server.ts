@@ -5,15 +5,45 @@ import pino from "pino";
 import { createApp } from "./app.ts";
 import { createDatabase } from "./config/database.ts";
 import { loadEnv } from "./config/env.ts";
+import { authRouter } from "./modules/auth/http.ts";
+import { startAuthMail } from "./modules/auth/mail.ts";
+import { loadAuthSettings } from "./modules/auth/settings.ts";
+import { migrateAuth } from "./modules/auth/store.ts";
 
 const dev = process.argv.includes("--dev");
 const env = loadEnv(process.env, dev);
+const authSettings = loadAuthSettings(
+  process.env,
+  env.appEnv === "prod",
+  !!env.mongoUri,
+);
+process.env.BLOGSY_INTERNAL_PORT = String(env.port);
 Object.assign(process.env, { NODE_ENV: dev ? "development" : "production" });
 // This process owns signal handling for both frameworks and the listener.
 process.env.NEXT_MANUAL_SIG_HANDLE = "true";
 
 const logger = pino({ level: env.logLevel });
 const database = createDatabase(env, logger);
+let authMigration: Promise<boolean> | undefined;
+let authReady = false;
+async function authDatabase() {
+  const connected = await database.getConnection();
+  if (!connected) return undefined;
+  authMigration ??= (async () => {
+    const hello = await connected.db.command({ hello: 1 });
+    if (!hello.setName && hello.msg !== "isdbgrid")
+      throw new Error("Authentication requires transaction-capable MongoDB");
+    await migrateAuth(connected.db);
+    authReady = true;
+    return true;
+  })().catch(() => {
+    authMigration = undefined;
+    logger.warn("Authentication database initialization unavailable");
+    return false;
+  });
+  return (await authMigration) ? connected : undefined;
+}
+let stopMail: (() => Promise<void> | undefined) | undefined;
 const httpServer = createServer();
 // Next exposes a CommonJS factory at runtime and an ESM default in its types.
 const { default: nextModule } = await import("next");
@@ -45,6 +75,7 @@ async function shutdown(signal: string) {
   deadline.unref();
 
   try {
+    const mailDrained = stopMail?.();
     const drained = new Promise<void>((resolve, reject) => {
       httpServer.close((error) => {
         if (
@@ -61,6 +92,7 @@ async function shutdown(signal: string) {
     for (const socket of upgraded) socket.destroy();
 
     await drained;
+    await mailDrained;
     const cleanup = await Promise.allSettled([
       frontend.close(),
       database.close(),
@@ -90,7 +122,13 @@ try {
   const app = createApp({
     logger,
     trustProxyHops: env.trustProxyHops,
-    isReady: database.isReady,
+    isReady: async () => authReady && (await database.isReady()),
+    auth: authRouter({
+      database: authDatabase,
+      origin: env.origin,
+      secure: env.appEnv === "prod",
+      settings: authSettings,
+    }),
     render: (request, response) => handle(request, response),
   });
   httpServer.on("request", (request, response) => {
@@ -113,6 +151,14 @@ try {
     process.on("SIGBREAK", () => void shutdown("SIGBREAK"));
   }
   logger.info({ port: env.port, appEnv: env.appEnv }, "Blogsy is listening");
+  if (env.mongoUri)
+    stopMail = startAuthMail(
+      async () => (await authDatabase())?.db,
+      authSettings,
+      env.origin,
+      env.appEnv === "prod",
+      logger,
+    );
   if (env.mongoUri && !(await database.isReady()) && !draining) {
     logger.warn("MongoDB is unavailable; readiness remains false");
   }

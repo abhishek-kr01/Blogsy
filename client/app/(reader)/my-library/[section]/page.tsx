@@ -5,7 +5,7 @@ export default async function LibrarySection({
   params,
   searchParams,
 }: PageProps<"/my-library/[section]">) {
-  if (process.env.NODE_ENV === "development") {
+  if (process.env.NODE_ENV === "development" && !process.env.MONGODB_URI) {
     const { section } = await params;
     const destination = libraryDestinations.find(
       (item) => item.section === section,

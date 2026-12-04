@@ -1,22 +1,23 @@
 import type { Metadata } from "next";
-import { UnavailableIdentity } from "@/components/experience/unavailable-identity";
+import { ReaderIdentity } from "@/components/experience/reader-identity";
 
 export const metadata: Metadata = { title: "Create an account" };
 
 export default async function IdentityPage({
   searchParams,
 }: PageProps<"/sign-up">) {
-  if (process.env.NODE_ENV === "development") {
+  const { specimen, returnTo } = await searchParams;
+  if (process.env.NODE_ENV === "development" && typeof specimen === "string") {
     const { IdentityForm } =
       await import("@/components/experience/identity-form");
     const { identityState } =
       await import("@/components/experience/identity-state");
-    return (
-      <IdentityForm
-        mode="sign-up"
-        state={identityState((await searchParams).specimen)}
-      />
-    );
+    return <IdentityForm mode="sign-up" state={identityState(specimen)} />;
   }
-  return <UnavailableIdentity mode="sign-up" />;
+  return (
+    <ReaderIdentity
+      mode="sign-up"
+      returnTo={typeof returnTo === "string" ? returnTo : undefined}
+    />
+  );
 }

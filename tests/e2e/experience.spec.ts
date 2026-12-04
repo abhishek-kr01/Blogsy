@@ -103,7 +103,7 @@ test("validates reader and Studio identity specimens without authentication", as
   page,
 }) => {
   test.setTimeout(60_000);
-  await page.goto(dev + "/sign-up");
+  await page.goto(dev + "/sign-up?specimen=normal");
   const displayName = page.getByLabel("Display name");
   await displayName.evaluate((field) => {
     field.addEventListener(

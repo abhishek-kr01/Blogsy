@@ -10,6 +10,8 @@ import {
   resourceDestinations,
 } from "./public-destinations";
 import { Wordmark } from "./wordmark";
+import { currentReader } from "@/lib/current-reader";
+import { ReaderAccountMenu } from "./reader-account";
 
 function PublicationLinks() {
   return publicationDestinations.map(({ href, label }) => (
@@ -19,7 +21,11 @@ function PublicationLinks() {
   ));
 }
 
-export function PublicHeader({ account }: { account?: ReactNode }) {
+export async function PublicHeader({ account }: { account?: ReactNode }) {
+  const reader = account ? null : await currentReader();
+  const controls =
+    account ??
+    (reader ? <ReaderAccountMenu displayName={reader.displayName} /> : null);
   return (
     <header className="sticky top-0 z-20 border-b border-border bg-background">
       <div className="ds-container flex min-h-[var(--header-height)] flex-wrap items-center justify-between gap-x-3">
@@ -38,7 +44,7 @@ export function PublicHeader({ account }: { account?: ReactNode }) {
           <div className="hidden md:block">
             <ThemeSelect compact />
           </div>
-          {account ?? (
+          {controls ?? (
             <ShellLink
               href="/sign-in"
               className="hidden shrink-0 md:inline-flex"
@@ -56,7 +62,7 @@ export function PublicHeader({ account }: { account?: ReactNode }) {
             >
               <nav aria-label="Publication" className="grid gap-1">
                 <PublicationLinks />
-                {!account && <ShellLink href="/sign-in">Sign in</ShellLink>}
+                {!controls && <ShellLink href="/sign-in">Sign in</ShellLink>}
               </nav>
               <ThemeSelect />
             </Dialog>

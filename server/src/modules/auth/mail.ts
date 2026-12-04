@@ -1,0 +1,405 @@
+import { render } from "@react-email/render";
+import { createElement as h } from "react";
+import type { Logger } from "pino";
+import type { mongo } from "mongoose";
+import { day, decryptToken, opaqueToken } from "./crypto.ts";
+import type { AuthSettings } from "./settings.ts";
+import { authCollections } from "./store.ts";
+import type { MailJob } from "./store.ts";
+
+type Message = {
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+  key: string;
+};
+export type MailOutcome =
+  | { state: "SUCCEEDED"; providerId?: string }
+  | { state: "RETRY" | "DEAD" | "NEEDS_REVIEW"; lastError: string };
+export type MailTransport = (message: Message) => Promise<MailOutcome>;
+const lease = 60_000;
+const sendTimeout = 5_000;
+
+export function createMailTransport(
+  settings: AuthSettings,
+  production: boolean,
+): MailTransport {
+  return async (message) => {
+    if (settings.transport === "sink") return { state: "SUCCEEDED" };
+    if (
+      settings.transport === "resend" &&
+      !production &&
+      !settings.allowlist.includes(message.to.toLowerCase())
+    ) {
+      return { state: "DEAD", lastError: "RECIPIENT_NOT_ALLOWLISTED" };
+    }
+
+    const local = settings.transport === "local";
+    const from = settings.from ?? "blogsy@example.test";
+    try {
+      const result = await fetch(
+        local
+          ? "http://127.0.0.1:8025/api/v1/send"
+          : "https://api.resend.com/emails",
+        {
+          method: "POST",
+          redirect: "error",
+          signal: AbortSignal.timeout(sendTimeout),
+          headers: {
+            "Content-Type": "application/json",
+            ...(local
+              ? {}
+              : {
+                  Authorization: "Bearer " + settings.resendKey,
+                  "Idempotency-Key": message.key,
+                }),
+          },
+          body: JSON.stringify(
+            local
+              ? {
+                  From: { Email: from },
+                  To: [{ Email: message.to }],
+                  Subject: message.subject,
+                  HTML: message.html,
+                  Text: message.text,
+                }
+              : {
+                  from,
+                  to: [message.to],
+                  subject: message.subject,
+                  html: message.html,
+                  text: message.text,
+                },
+          ),
+        },
+      );
+      if (result.ok) {
+        if (local) {
+          await result.body?.cancel();
+          return { state: "SUCCEEDED" };
+        }
+        const payload: unknown = await result.json();
+        const candidate =
+          payload && typeof payload === "object" && "id" in payload
+            ? payload.id
+            : undefined;
+        const providerId =
+          typeof candidate === "string" && /^[\w-]{1,100}$/.test(candidate)
+            ? candidate
+            : undefined;
+        return providerId
+          ? { state: "SUCCEEDED", providerId }
+          : { state: "NEEDS_REVIEW", lastError: "PROVIDER_UNCERTAIN" };
+      }
+      await result.body?.cancel();
+      if (result.status === 429)
+        return { state: "RETRY", lastError: "PROVIDER_THROTTLED" };
+      if (
+        result.status >= 500 ||
+        result.status === 409 ||
+        result.status === 408
+      )
+        return { state: "NEEDS_REVIEW", lastError: "PROVIDER_UNCERTAIN" };
+      return { state: "DEAD", lastError: "PROVIDER_REJECTED" };
+    } catch {
+      return { state: "NEEDS_REVIEW", lastError: "PROVIDER_UNCERTAIN" };
+    }
+  };
+}
+
+async function messageFor(
+  kind: NonNullable<MailJob["payload"]>["kind"],
+  origin: string,
+  token?: string,
+) {
+  const verify = kind === "VERIFY_EMAIL";
+  const subject = verify
+    ? "Verify your Blogsy email"
+    : kind === "RESET_PASSWORD"
+      ? "Reset your Blogsy password"
+      : "Your Blogsy password changed";
+  const copy = verify
+    ? "Confirm your email address to finish setting up your Blogsy account. The link expires in 24 hours."
+    : kind === "RESET_PASSWORD"
+      ? "Use the link to choose a new password. It expires in 30 minutes."
+      : "Your password was changed and your existing sessions were signed out. If you did not make this change, request a password reset.";
+  const link = token
+    ? new URL(verify ? "/verify-email" : "/reset-password", origin)
+    : null;
+  if (link && token) link.hash = "token=" + token;
+  const action = verify ? "Verify email address" : "Reset password";
+  const html = await render(
+    h(
+      "html",
+      { lang: "en" },
+      h(
+        "body",
+        {
+          style: {
+            backgroundColor: "#f6f5f1",
+            color: "#252526",
+            padding: "24px",
+            fontFamily: "Arial, sans-serif",
+          },
+        },
+        h(
+          "main",
+          {
+            style: {
+              backgroundColor: "#ffffff",
+              padding: "24px",
+              maxWidth: "480px",
+              margin: "0 auto",
+            },
+          },
+          h(
+            "p",
+            { style: { fontFamily: "Georgia, serif", fontSize: "24px" } },
+            "Blogsy",
+          ),
+          h("h1", { style: { fontSize: "24px" } }, subject),
+          h("p", null, copy),
+          link
+            ? h(
+                "a",
+                {
+                  href: link.href,
+                  style: {
+                    color: "#ffffff",
+                    backgroundColor: "#232323",
+                    padding: "12px 16px",
+                    display: "inline-block",
+                  },
+                },
+                action,
+              )
+            : null,
+          link
+            ? h(
+                "p",
+                null,
+                "If you did not request this message, you can ignore it.",
+              )
+            : null,
+        ),
+      ),
+    ),
+  );
+  return {
+    subject,
+    html,
+    text: [subject, copy, link?.href].filter(Boolean).join("\n\n"),
+  };
+}
+
+export async function processAuthMail(
+  db: mongo.Db,
+  settings: AuthSettings,
+  origin: string,
+  transport: MailTransport,
+) {
+  const { jobs, users, tokens } = authCollections(db);
+  const now = new Date();
+  const expired = {
+    $or: [
+      { deliverBy: { $lte: now } },
+      { $expr: { $gte: ["$attempts", "$maxAttempts"] } },
+    ],
+  };
+  const terminal = {
+    completedAt: now,
+    updatedAt: now,
+    expiresAt: new Date(now.getTime() + 30 * day),
+  };
+  const purge = { payload: "", claimToken: "", leaseUntil: "" } as const;
+  // If the previous worker may have contacted the provider, retain a review
+  // record and never automatically repeat the send.
+  await jobs.updateMany(
+    {
+      type: "MAIL_AUTH",
+      state: "RUNNING",
+      leaseUntil: { $lte: now },
+      providerAttempted: true,
+    },
+    {
+      $set: {
+        ...terminal,
+        state: "NEEDS_REVIEW",
+        lastError: "INTERRUPTED_PROVIDER_ATTEMPT",
+      },
+      $unset: purge,
+    },
+  );
+  await jobs.updateMany(
+    {
+      type: "MAIL_AUTH",
+      $and: [
+        expired,
+        {
+          $or: [
+            { state: { $in: ["READY", "RETRY"] } },
+            { state: "RUNNING", leaseUntil: { $lte: now } },
+          ],
+        },
+      ],
+    },
+    {
+      $set: {
+        ...terminal,
+        state: "DEAD",
+        lastError: "JOB_EXPIRED_OR_EXHAUSTED",
+      },
+      $unset: purge,
+    },
+  );
+
+  const claimToken = opaqueToken();
+  const job = await jobs.findOneAndUpdate(
+    {
+      type: "MAIL_AUTH",
+      deliverBy: { $gt: now },
+      $expr: { $lt: ["$attempts", "$maxAttempts"] },
+      $or: [
+        { state: { $in: ["READY", "RETRY"] }, runAt: { $lte: now } },
+        {
+          state: "RUNNING",
+          leaseUntil: { $lte: now },
+          providerAttempted: { $ne: true },
+        },
+      ],
+    },
+    {
+      $set: {
+        state: "RUNNING",
+        claimToken,
+        leaseUntil: new Date(now.getTime() + lease),
+        providerAttempted: false,
+        updatedAt: now,
+      },
+      $inc: { attempts: 1 },
+    },
+    { sort: { runAt: 1, _id: 1 }, returnDocument: "after" },
+  );
+  if (!job) return false;
+
+  const fence = { _id: job._id, state: "RUNNING" as const, claimToken };
+  const payload = job.payload;
+  const user =
+    payload &&
+    (await users.findOne({
+      _id: payload.userId,
+      status: "ACTIVE",
+      role: "READER",
+      deletedAt: { $exists: false },
+    }));
+  const token =
+    payload?.tokenId &&
+    (await tokens.findOne({
+      _id: payload.tokenId,
+      userId: payload.userId,
+      purpose: payload.kind as "VERIFY_EMAIL" | "RESET_PASSWORD",
+      authVersion: user ? user.authVersion : -1,
+      consumedAt: { $exists: false },
+      expiresAt: { $gt: new Date() },
+    }));
+  if (
+    !user ||
+    !payload ||
+    (payload.kind !== "PASSWORD_CHANGED" &&
+      (!token ||
+        !payload.encryptedToken ||
+        (payload.kind === "VERIFY_EMAIL" && user.emailVerifiedAt)))
+  ) {
+    await jobs.updateOne(fence, {
+      $set: { ...terminal, state: "CANCELLED" },
+      $unset: purge,
+    });
+    return true;
+  }
+
+  let email: Omit<Message, "to" | "key">;
+  try {
+    const raw =
+      payload.encryptedToken &&
+      decryptToken(
+        settings.encryptionKey,
+        settings.keyId,
+        job.businessKey,
+        payload.encryptedToken,
+      );
+    email = await messageFor(payload.kind, origin, raw);
+  } catch {
+    await jobs.updateOne(fence, {
+      $set: { ...terminal, state: "DEAD", lastError: "INVALID_MAIL_PAYLOAD" },
+      $unset: purge,
+    });
+    return true;
+  }
+  const marked = await jobs.updateOne(
+    {
+      ...fence,
+      leaseUntil: { $gt: new Date(Date.now() + sendTimeout) },
+      deliverBy: { $gt: new Date() },
+    },
+    { $set: { providerAttempted: true } },
+  );
+  if (!marked.modifiedCount) return true;
+
+  const outcome = await transport({
+    ...email,
+    to: user.email,
+    key: job.businessKey,
+  });
+  const finished = new Date();
+  const completionFence = { ...fence, leaseUntil: { $gt: finished } };
+  if (outcome.state === "RETRY" && job.attempts < job.maxAttempts) {
+    await jobs.updateOne(completionFence, {
+      $set: {
+        ...outcome,
+        runAt: new Date(finished.getTime() + 30_000 * 2 ** (job.attempts - 1)),
+        providerAttempted: false,
+        updatedAt: finished,
+      },
+      $unset: { claimToken: "", leaseUntil: "" },
+    });
+  } else {
+    await jobs.updateOne(completionFence, {
+      $set: {
+        ...terminal,
+        ...outcome,
+        state: outcome.state === "RETRY" ? "DEAD" : outcome.state,
+        completedAt: finished,
+        updatedAt: finished,
+      },
+      $unset: purge,
+    });
+  }
+  return true;
+}
+
+export function startAuthMail(
+  getDatabase: () => Promise<mongo.Db | undefined>,
+  settings: AuthSettings,
+  origin: string,
+  production: boolean,
+  logger: Logger,
+) {
+  const transport = createMailTransport(settings, production);
+  let pending: Promise<void> | undefined;
+  const timer = setInterval(() => {
+    pending ??= (async () => {
+      const db = await getDatabase();
+      if (db) await processAuthMail(db, settings, origin, transport);
+    })()
+      .catch(() => logger.warn("Authentication email processing deferred"))
+      .finally(() => {
+        pending = undefined;
+      });
+  }, 2_000);
+  timer.unref();
+  return () => {
+    clearInterval(timer);
+    return pending;
+  };
+}

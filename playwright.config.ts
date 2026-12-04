@@ -1,8 +1,21 @@
+import { randomBytes } from "node:crypto";
 import { defineConfig } from "@playwright/test";
 
 const port = 4173;
 const baseURL = `http://127.0.0.1:${port}`;
 const devURL = "http://127.0.0.1:4174";
+const authURL = "http://127.0.0.1:4175";
+const testMongo = process.env.BLOGSY_TEST_MONGODB_URI;
+if (
+  testMongo &&
+  !/^mongodb:\/\/(127\.0\.0\.1|localhost):\d+\/blogsy_v2_test\?replicaSet=[\w-]+$/.test(
+    testMongo,
+  )
+) {
+  throw new Error(
+    "Use the isolated loopback MongoDB replica set for browser tests.",
+  );
+}
 
 export default defineConfig({
   testDir: "./tests/e2e",
@@ -41,5 +54,32 @@ export default defineConfig({
       },
       gracefulShutdown: { signal: "SIGTERM", timeout: 12_000 },
     },
+    ...(testMongo
+      ? [
+          {
+            command: "node tests/support/auth-mail-inbox.mjs",
+            url: "http://127.0.0.1:8025/messages",
+            timeout: 15_000,
+          },
+          {
+            command: "node server/dist/server.js",
+            url: authURL + "/health/ready",
+            timeout: 45_000,
+            env: {
+              APP_ENV: "test",
+              APP_ORIGIN: authURL,
+              PORT: "4175",
+              MONGODB_DB: "blogsy_v2_test",
+              MONGODB_URI: testMongo,
+              AUTH_CSRF_KEY: randomBytes(32).toString("hex"),
+              AUTH_TOKEN_ENCRYPTION_KEY: randomBytes(32).toString("hex"),
+              AUTH_RATE_LIMIT_KEY: randomBytes(32).toString("hex"),
+              AUTH_MAIL_TRANSPORT: "local",
+              LOG_LEVEL: "warn",
+            },
+            gracefulShutdown: { signal: "SIGTERM" as const, timeout: 12_000 },
+          },
+        ]
+      : []),
   ],
 });

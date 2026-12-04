@@ -114,7 +114,9 @@ describe("Express application", () => {
     async () => {
       if (
         !localMongo ||
-        !/^mongodb:\/\/127\.0\.0\.1:\d{1,5}\/blogsy_v2_test$/.test(localMongo)
+        !/^mongodb:\/\/(127\.0\.0\.1|localhost):\d{1,5}\/blogsy_v2_test(?:\?replicaSet=[\w-]+)?$/.test(
+          localMongo,
+        )
       ) {
         throw new Error(
           "The test URI must address a loopback MongoDB test database.",

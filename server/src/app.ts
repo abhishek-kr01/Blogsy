@@ -9,6 +9,7 @@ type AppOptions = {
   isReady: () => Promise<boolean>;
   logger: Logger;
   render: RequestHandler;
+  auth?: RequestHandler;
   trustProxyHops?: number;
 };
 
@@ -16,6 +17,7 @@ export function createApp({
   isReady,
   logger,
   render,
+  auth,
   trustProxyHops = 0,
 }: AppOptions) {
   const app = express();
@@ -48,11 +50,28 @@ export function createApp({
 
   const api = express.Router();
   // Attach parsers to individual routes so signed webhooks can read raw bytes.
+  if (auth) api.use(auth);
   api.use((_request, response) => {
     sendError(response, 404, "NOT_FOUND", "API route not found.");
   });
   app.use(API_PREFIX, api);
 
+  app.get(["/verify-email", "/reset-password"], (_request, response, next) => {
+    response.set({
+      "Cache-Control": "private, no-store",
+      "Referrer-Policy": "no-referrer",
+      "X-Robots-Tag": "noindex, nofollow",
+      "Content-Security-Policy":
+        "default-src 'self'; script-src 'self' 'unsafe-inline'" +
+        (process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : "") +
+        "; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+    });
+    next();
+  });
+  app.use("/my-library", (_request, response, next) => {
+    response.set("Cache-Control", "private, no-store");
+    next();
+  });
   app.use(render);
 
   const handleError: ErrorRequestHandler = (

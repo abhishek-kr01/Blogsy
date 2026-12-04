@@ -1,0 +1,62 @@
+import type { ApiResponse } from "@blogsy/shared";
+
+export class AuthRequestError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly retryAfter?: number,
+  ) {
+    super(message);
+  }
+}
+
+async function result<T>(response: Response): Promise<T> {
+  if (response.status === 204) return undefined as T;
+  const body = (await response.json()) as ApiResponse<T>;
+  if (!body.success) {
+    const retryAfter = Number(response.headers.get("Retry-After"));
+    throw new AuthRequestError(
+      body.error.code,
+      body.error.message,
+      retryAfter || undefined,
+    );
+  }
+  return body.data;
+}
+
+export async function authRequest<T = { status: string }>(
+  action: string,
+  body: object,
+): Promise<T> {
+  const csrf = await result<{ token: string }>(
+    await fetch("/api/v1/auth/csrf", {
+      cache: "no-store",
+      signal: AbortSignal.timeout(10_000),
+    }),
+  );
+  return result(
+    await fetch("/api/v1/auth/" + action, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-CSRF-Token": csrf.token,
+      },
+      body: JSON.stringify(body),
+      cache: "no-store",
+      signal: AbortSignal.timeout(20_000),
+    }),
+  );
+}
+
+export function authError(error: unknown) {
+  if (!(error instanceof AuthRequestError))
+    return "There was a connection problem. Try again.";
+  if (error.code === "RATE_LIMITED" && error.retryAfter) {
+    return (
+      "Too many attempts. Try again in about " + error.retryAfter + " seconds."
+    );
+  }
+  if (error.code === "CSRF_INVALID")
+    return "This form could not be verified. Try submitting again.";
+  return error.message;
+}

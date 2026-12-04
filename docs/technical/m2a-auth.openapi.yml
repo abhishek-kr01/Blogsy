@@ -1,0 +1,287 @@
+openapi: 3.1.0
+info:
+  title: Blogsy V2 core reader authentication
+  version: M2A
+servers:
+  - url: /api/v1
+paths:
+  /auth/csrf:
+    get:
+      summary: Bootstrap pre-authentication or session-bound CSRF
+      responses:
+        "200":
+          description: A JSON envelope with a no-store data.token string
+        "503":
+          $ref: "#/components/responses/AuthError"
+  /auth/register:
+    post:
+      summary: Register a reader and request email verification
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Register"
+      responses:
+        "202":
+          $ref: "#/components/responses/Accepted"
+        default:
+          $ref: "#/components/responses/AuthError"
+  /auth/verify-email:
+    post:
+      summary: Verify ownership and confirm the registration password
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token, password]
+              properties:
+                token:
+                  $ref: "#/components/schemas/Token"
+                password:
+                  $ref: "#/components/schemas/NewPassword"
+      responses:
+        "200":
+          description: A JSON envelope with data.status set to verified
+        default:
+          $ref: "#/components/responses/AuthError"
+  /auth/resend-verification:
+    post:
+      summary: Request a new verification link for an eligible address
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+      requestBody:
+        $ref: "#/components/requestBodies/Email"
+      responses:
+        "202":
+          $ref: "#/components/responses/Accepted"
+        default:
+          $ref: "#/components/responses/AuthError"
+  /auth/forgot-password:
+    post:
+      summary: Request recovery for an eligible reader
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+      requestBody:
+        $ref: "#/components/requestBodies/Email"
+      responses:
+        "202":
+          $ref: "#/components/responses/Accepted"
+        default:
+          $ref: "#/components/responses/AuthError"
+  /auth/reset-password:
+    post:
+      summary: Consume a reset token and invalidate existing sessions
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [token, newPassword]
+              properties:
+                token:
+                  $ref: "#/components/schemas/Token"
+                newPassword:
+                  $ref: "#/components/schemas/NewPassword"
+      responses:
+        "200":
+          description: A JSON envelope with data.status set to password_reset
+        default:
+          $ref: "#/components/responses/AuthError"
+  /auth/login:
+    post:
+      summary: Start a verified reader session and rotate any previous cookie
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [email, password]
+              properties:
+                email:
+                  type: string
+                  format: email
+                password:
+                  type: string
+                  minLength: 1
+                  maxLength: 256
+                returnTo:
+                  type: string
+                  maxLength: 512
+      responses:
+        "200":
+          description: A JSON envelope with data.account and a safe relative data.returnTo. Sets the session cookie.
+        default:
+          $ref: "#/components/responses/AuthError"
+  /auth/logout:
+    post:
+      summary: Revoke the active reader session and clear its cookie
+      parameters:
+        - $ref: "#/components/parameters/Csrf"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+      responses:
+        "204":
+          description: Session revoked
+        default:
+          $ref: "#/components/responses/AuthError"
+  /me:
+    get:
+      summary: Return only the authenticated reader's own account summary
+      responses:
+        "200":
+          description: A private no-store JSON response
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    const: true
+                  data:
+                    $ref: "#/components/schemas/ReaderAccount"
+        default:
+          $ref: "#/components/responses/AuthError"
+components:
+  parameters:
+    Csrf:
+      in: header
+      name: X-CSRF-Token
+      required: true
+      description: Requires the corresponding cookie and an exact same-origin Origin header.
+      schema:
+        type: string
+  requestBodies:
+    Email:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [email]
+            properties:
+              email:
+                type: string
+                format: email
+  responses:
+    Accepted:
+      description: Neutral JSON acknowledgment. Job acceptance is conditional on eligibility and does not confirm delivery.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [success, data]
+            properties:
+              success:
+                const: true
+              data:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    const: accepted
+    AuthError:
+      description: >
+        Error envelope for authentication, CSRF, validation, rate limiting or service failures.
+        Statuses include 401, 403, 413, 415, 422, 429 and 503. Try again after the Retry-After
+        header on rate-limited requests.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [success, error, requestId]
+            properties:
+              success:
+                const: false
+              error:
+                type: object
+                required: [code, message, details]
+                properties:
+                  code:
+                    type: string
+                  message:
+                    type: string
+                  details:
+                    type: array
+                    items: {}
+              requestId:
+                type: string
+  schemas:
+    Token:
+      type: string
+      pattern: "^[A-Za-z0-9_-]{43}$"
+    NewPassword:
+      type: string
+      minLength: 12
+      maxLength: 128
+      description: Unicode passphrase, up to 512 UTF-8 bytes.
+    Register:
+      type: object
+      additionalProperties: false
+      required: [displayName, email, password]
+      properties:
+        displayName:
+          type: string
+          maxLength: 80
+        email:
+          type: string
+          format: email
+        password:
+          $ref: "#/components/schemas/NewPassword"
+    ReaderAccount:
+      type: object
+      required:
+        [
+          id,
+          displayName,
+          email,
+          emailVerified,
+          role,
+          status,
+          assurance,
+          notificationPreferences,
+        ]
+      properties:
+        id:
+          type: string
+        displayName:
+          type: string
+        email:
+          type: string
+          format: email
+        emailVerified:
+          const: true
+        role:
+          const: READER
+        status:
+          const: ACTIVE
+        assurance:
+          const: VERIFIED_READER
+        notificationPreferences:
+          type: object
+          required: [replies]
+          properties:
+            replies:
+              type: boolean

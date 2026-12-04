@@ -44,4 +44,8 @@ The [M1A implementation record](design/M1A_IMPLEMENTATION.md) tracks the Stitch 
 
 **M1 is complete on `dev`.** M1A established the design system, M1B added the responsive application shells and navigation, and M1C integrated representative experiences and shared states. The review verified production route restrictions and preserved the main-only deployment configuration.
 
-Manual screen-reader, native picker popup, and actual Safari and mobile-device checks remain release-readiness work. Original Stitch screenshots were unavailable, and the locally rendered references used suppressed remote fonts and imagery. M2 has not started.
+Manual screen-reader, native picker popup, and actual Safari and mobile-device checks remain release-readiness work. Original Stitch screenshots were unavailable, and the locally rendered references used suppressed remote fonts and imagery.
+
+## M2A accounts and core authentication
+
+M2A implements reader registration, email verification and recovery, server-side sessions and sign-out, request protection, durable authentication email, and verified reader access to My Library. The final security review resolved the account-activation and session-renewal findings. M2A closure requires hosted Foundation CI. The [M2A implementation record](technical/M2A_IMPLEMENTATION.md) tracks the review, local evidence, and pending provider checks. M2B and M2C remain planned.

@@ -73,6 +73,10 @@ export function createDatabase(
   }
 
   return {
+    async getConnection() {
+      if (!(await this.isReady()) || !connection.db) return undefined;
+      return { db: connection.db, client: connection.getClient() };
+    },
     isReady() {
       if (shutdown.signal.aborted) return Promise.resolve(false);
       pendingCheck ??= check().finally(() => {

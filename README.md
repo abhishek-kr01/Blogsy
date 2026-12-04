@@ -1,6 +1,6 @@
 # Blogsy V2
 
-Blogsy is a personal publication with a reader space called My Library and an administrator workspace called Blogsy Studio. This checkout contains the M0 foundation. The pages at `/`, `/sign-in`, `/my-library`, and `/studio` are temporary routing checks and are marked `noindex`.
+Blogsy is a personal publication with a reader space called My Library and an administrator workspace called Blogsy Studio. This checkout includes the M1 experience foundation and M2A reader accounts. Verified readers can access My Library. Studio access is reserved for the administrator authentication milestone.
 
 ## Local setup
 
@@ -31,7 +31,9 @@ Copy `.env.example` to `.env` in the repository root to override defaults. Stop 
 | V2 automated tests                        | `test`                    | `blogsy_v2_test`     |
 | V2 production                             | `prod`                    | `blogsy_v2_prod`     |
 
-Development and test can render without MongoDB. `GET /health/live` returns 200 while the process serves traffic. `GET /health/ready` returns 503 until an enabled, environment-matched MongoDB connection answers a ping. To enable MongoDB, set `MONGODB_URI` with the environment database in its path. For example, a local development server can use `mongodb://127.0.0.1:27017/blogsy_v2_dev`. When using Atlas, create a separate least-privilege database user for each environment. Keep provider credentials in local environment configuration or the hosting secret store.
+Development and test can render without MongoDB. `GET /health/live` returns 200 while the process serves traffic. `GET /health/ready` returns 503 until the environment-matched database answers a ping and the identity indexes initialize. To enable reader authentication, use a replica set and include the environment database in `MONGODB_URI`. For example, a local development server can use `mongodb://127.0.0.1:27017/blogsy_v2_dev?replicaSet=blogsy_local`. Use a least-privilege database user per environment when configuring Atlas. Store provider credentials in local environment configuration or the hosting secret store.
+
+Generate separate authentication keys and choose the email transport using the [M2A setup instructions](docs/technical/M2A_IMPLEMENTATION.md#email-and-runtime-configuration). The default sink discards email. The local Mailpit option provides a browser inbox for verification and recovery links.
 
 A future Render service uses `npm ci && npm run build` and `npm start`, binds the injected `PORT`, and uses `/health/ready` for deploy health checks. Set `APP_ENV=prod`, `MONGODB_URI`, `MONGODB_DB=blogsy_v2_prod`, and the canonical HTTPS `APP_ORIGIN`. Configure `TRUST_PROXY_HOPS` after verifying the ingress topology.
 
@@ -48,10 +50,10 @@ A future Render service uses `npm ci && npm run build` and `npm start`, binds th
 | `npm run format:check`     | Verify formatting                                                      |
 | `npm run typecheck`        | Generate Next.js route types and check all workspaces and test tooling |
 | `npm run test:unit`        | Check runtime configuration and database isolation                     |
-| `npm run test:integration` | Exercise Express via Supertest and check MongoDB-unavailable behavior  |
+| `npm run test:integration` | Exercise Express, identity transactions, and MongoDB failure handling  |
 | `npm run test:e2e`         | Exercise the production server in Chromium after a build               |
 
-Install the browser once with `npm exec -- playwright install chromium`. E2E uses port 4173 and provider-free test settings. To include the real-database integration test locally, start MongoDB with a fresh data directory and set `BLOGSY_TEST_MONGODB_URI` to its loopback URI ending in `/blogsy_v2_test`. The GitHub Actions job supplies an isolated MongoDB service automatically.
+Install the browser once with `npm exec -- playwright install chromium`. Use a fresh loopback MongoDB replica set and set `BLOGSY_TEST_MONGODB_URI` to a URI such as `mongodb://127.0.0.1:27017/blogsy_v2_test?replicaSet=blogsy_local` for integration tests and the full browser suite. The browser tests use ports 4173–4175 and a fake local inbox on port 8025. GitHub Actions starts a disposable replica set.
 
 ## Architecture
 

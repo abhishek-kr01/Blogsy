@@ -5,10 +5,12 @@ export function CredentialsFields({
   register,
   disabled,
   errors = {},
+  live = false,
 }: {
   register: boolean;
   disabled: boolean;
   errors?: Record<string, string>;
+  live?: boolean;
 }) {
   function attributes(id: string, hint?: string) {
     return {
@@ -51,15 +53,21 @@ export function CredentialsFields({
       <Field
         id="identity-password"
         label="Password"
-        hint={register ? "Use at least eight characters." : undefined}
+        hint={
+          register
+            ? live
+              ? "Use 12 to 128 characters."
+              : "Use at least eight characters."
+            : undefined
+        }
         error={errors["identity-password"]}
       >
         <PasswordInput
           {...attributes(
             "identity-password",
-            register ? "password requirements" : undefined,
+            register ? "password" : undefined,
           )}
-          minLength={register ? 8 : undefined}
+          minLength={register ? (live ? 12 : 8) : undefined}
           autoComplete={register ? "new-password" : "current-password"}
         />
       </Field>
