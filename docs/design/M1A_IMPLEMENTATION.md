@@ -92,4 +92,6 @@ Six full-page screenshots at 390 × 844, 768 × 1024, and 1440 × 900 in both th
 
 ## Review approval
 
-The local review is approved. It resolved three P2 findings covering tooltip dismissal and narrow-screen fit, overlay dismissal on navigation, and support for caller styling on the password field. The full regression suite passed after the fixes. Hosted Foundation CI on `dev` is required before milestone closure.
+The local review is approved. It resolved three P2 findings covering tooltip dismissal and narrow-screen fit, overlay dismissal on navigation, and support for caller styling on the password field. The full regression suite passed after the fixes.
+
+M1A is complete. Foundation CI passed on [`14f0281`](https://github.com/abhishek-kr01/Blogsy/commit/14f02811c55a8de150c1731d5b33c2ae71074b8f), including clean installation, Gitleaks, dependency audit, Prettier, ESLint, strict TypeScript, unit and integration tests, the production build, and Playwright Chromium. [Hosted run](https://github.com/abhishek-kr01/Blogsy/actions/runs/47377026689)

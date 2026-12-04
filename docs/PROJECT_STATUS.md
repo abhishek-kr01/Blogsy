@@ -28,4 +28,6 @@ See the [verification record](technical/FOUNDATION_VERIFICATION.md) for the M0 G
 
 ## M1A design system
 
-The design-system foundation passed local review and is approved for commit. The review resolved tooltip dismissal and narrow-screen fit, navigation-overlay dismissal, and password field styling. The local regression suite passed 42 unit, 8 integration, and 12 Chromium tests, including four axe scans. Milestone closure is pending hosted Foundation CI on `dev`. The [M1A implementation record](design/M1A_IMPLEMENTATION.md) tracks the Stitch references, component inventory, and verification limits. M1B and later milestones remain unstarted.
+**M1A is complete on `dev`.** The approved design system and its three review fixes are in [`14f0281`](https://github.com/abhishek-kr01/Blogsy/commit/14f02811c55a8de150c1731d5b33c2ae71074b8f). All configured hosted checks passed. The local regression suite passed 42 unit, 8 integration, and 12 Chromium tests, including four axe scans. [Hosted Foundation CI](https://github.com/abhishek-kr01/Blogsy/actions/runs/47377026689)
+
+The [M1A implementation record](design/M1A_IMPLEMENTATION.md) tracks the Stitch references, component inventory, and verification limits. Cross-browser and manual screen-reader checks remain pending. M1B and later milestones remain unstarted.
