@@ -19,7 +19,7 @@ export function BlogsyTheme({ children }: { children: ReactNode }) {
 
 const subscribeToHydration = () => () => {};
 
-export function ThemeSelect() {
+export function ThemeSelect({ compact = false }: { compact?: boolean }) {
   const { theme, setTheme } = useTheme();
   const hydrated = useSyncExternalStore(
     subscribeToHydration,
@@ -29,7 +29,7 @@ export function ThemeSelect() {
 
   return (
     <label className="flex items-center gap-2 text-sm">
-      Theme
+      <span className={compact ? "sr-only" : undefined}>Theme</span>
       <Select
         className="w-auto px-2"
         disabled={!hydrated}

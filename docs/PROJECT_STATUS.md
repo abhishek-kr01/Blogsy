@@ -30,4 +30,8 @@ See the [verification record](technical/FOUNDATION_VERIFICATION.md) for the M0 G
 
 **M1A is complete on `dev`.** The approved design system and its three review fixes are in [`14f0281`](https://github.com/abhishek-kr01/Blogsy/commit/14f02811c55a8de150c1731d5b33c2ae71074b8f). All configured hosted checks passed. The local regression suite passed 42 unit, 8 integration, and 12 Chromium tests, including four axe scans. [Hosted Foundation CI](https://github.com/abhishek-kr01/Blogsy/actions/runs/47377026689)
 
-The [M1A implementation record](design/M1A_IMPLEMENTATION.md) tracks the Stitch references, component inventory, and verification limits. Cross-browser and manual screen-reader checks remain pending. M1B and later milestones remain unstarted.
+The [M1A implementation record](design/M1A_IMPLEMENTATION.md) tracks the Stitch references, component inventory, and verification limits. Cross-browser and manual screen-reader checks remain pending.
+
+## M1B application shells
+
+The public, reader identity, Library, Studio, editor, preview, and Studio identity shells passed final local review and are approved for commit on `dev`. All 71 local tests passed. The [M1B implementation record](design/M1B_IMPLEMENTATION.md) documents route availability, Stitch references, and verification. Milestone closure awaits hosted Foundation CI. M1C presentation and M2 identity work remain unstarted.

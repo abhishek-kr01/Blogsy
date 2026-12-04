@@ -31,8 +31,13 @@ export function Breadcrumb({
     <nav aria-label="Breadcrumb">
       <ol className="ds-meta flex flex-wrap items-center gap-2">
         {items.map(({ label, href }, i) => (
-          <li key={i} className="flex items-center gap-2">
-            {i > 0 && <ChevronRight aria-hidden="true" className="size-4" />}
+          <li
+            key={i}
+            className="flex min-w-0 items-center gap-2 [overflow-wrap:anywhere]"
+          >
+            {i > 0 && (
+              <ChevronRight aria-hidden="true" className="size-4 shrink-0" />
+            )}
             {i === items.length - 1 ? (
               <span aria-current="page" className="text-foreground">
                 {label}

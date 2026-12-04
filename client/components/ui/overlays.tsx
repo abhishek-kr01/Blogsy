@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 
 export function Dialog({
   trigger,
+  triggerIcon,
   title,
   description,
   children,
@@ -13,31 +14,49 @@ export function Dialog({
   confirm,
 }: {
   trigger: string;
+  triggerIcon?: ReactNode;
   title: string;
   description: string;
   children?: ReactNode;
-  variant?: "dialog" | "alertdialog" | "sheet";
+  variant?: "dialog" | "alertdialog" | "sheet" | "drawer";
   confirm?: { label: string; destructive?: boolean; onConfirm?: () => void };
 }) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (variant !== "drawer" && variant !== "sheet") return;
+    const resize = () => {
+      if (opener.current && !opener.current.getClientRects().length) {
+        dialog.current?.close();
+      }
+    };
+    window.addEventListener("resize", resize);
+    return () => window.removeEventListener("resize", resize);
+  }, [variant]);
   return (
     <>
       <Button
         ref={opener}
         variant="outline"
+        size={triggerIcon ? "icon" : undefined}
+        aria-label={triggerIcon ? trigger : undefined}
         aria-haspopup="dialog"
         onClick={() => dialog.current?.showModal()}
       >
-        {trigger}
+        {triggerIcon ?? trigger}
       </Button>
       <dialog
         ref={dialog}
         role={variant === "alertdialog" ? variant : undefined}
         aria-labelledby={id + "-title"}
         aria-describedby={id + "-description"}
-        className={cn("ds-modal w-full", variant === "sheet" && "ds-sheet")}
+        className={cn(
+          "ds-modal",
+          variant === "sheet" && "ds-sheet",
+          variant === "drawer" && "ds-drawer",
+        )}
         onClose={() => opener.current?.focus({ preventScroll: true })}
       >
         <div className="grid gap-5 p-5 sm:p-6">
@@ -90,16 +109,23 @@ export function Dialog({
 
 export function Popover({
   label,
+  icon,
   children,
 }: {
   label: string;
+  icon?: ReactNode;
   children: ReactNode;
 }) {
   const id = useId();
   return (
     <div>
-      <Button variant="outline" popoverTarget={id}>
-        {label}
+      <Button
+        variant="outline"
+        size={icon ? "icon" : undefined}
+        aria-label={icon ? label : undefined}
+        popoverTarget={id}
+      >
+        {icon ?? label}
       </Button>
       <div id={id} popover="auto" className="ds-popover min-w-44 p-3">
         {children}

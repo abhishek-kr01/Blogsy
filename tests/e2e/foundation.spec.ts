@@ -45,26 +45,20 @@ test("serves HTML, framework assets, an optimized local image and Express endpoi
   );
 });
 
-test("navigates between route groups without replacing the document and receives an RSC response", async ({
+test("navigates between public and authentication route groups without replacing the document", async ({
   page,
 }) => {
+  const flight = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname === "/sign-in" &&
+      Boolean(response.headers()["content-type"]?.includes("text/x-component")),
+  );
   await page.goto("/");
   await page.evaluate(() => {
     document.documentElement.dataset.testDocument = "initial";
   });
-  const flight = page.waitForResponse(
-    (response) =>
-      new URL(response.url()).pathname === "/studio" &&
-      Boolean(response.headers()["content-type"]?.includes("text/x-component")),
-  );
-  await page.getByRole("link", { name: "Studio" }).click();
-  expect((await flight).ok()).toBe(true);
-  await expect(
-    page.getByRole("heading", { name: "Blogsy Studio" }),
-  ).toBeVisible();
-  await page.getByRole("link", { name: "My Library" }).click();
-  await expect(page.getByRole("heading", { name: "My Library" })).toBeVisible();
   await page.getByRole("link", { name: "Sign in" }).click();
+  expect((await flight).ok()).toBe(true);
   await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute(
     "data-test-document",

@@ -163,3 +163,13 @@
     outline-offset: 2px;
   }
 }
+
+@layer components {
+  .skip-link:not(:focus) {
+    @apply sr-only;
+  }
+
+  .skip-link:focus {
+    @apply fixed start-4 top-4 z-50 rounded-md bg-card px-4 py-3;
+  }
+}
