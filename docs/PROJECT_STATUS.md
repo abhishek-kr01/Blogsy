@@ -24,4 +24,8 @@ Local `dev` tracks `origin/dev`. Local `main`, GitHub `main`, and the published 
 - **MongoDB Atlas, M2 identity and M8 release readiness.** Verify staging connectivity, scoped credentials, and environment isolation before validating production configuration.
 - **Cloudflare R2, M3 publishing and M8 release readiness.** Verify bucket permissions, private and public asset access, and the publication visibility gate.
 
-See the [verification record](technical/FOUNDATION_VERIFICATION.md) for the Git and CI evidence. M1 awaits the approved Stitch designs and remains unstarted.
+See the [verification record](technical/FOUNDATION_VERIFICATION.md) for the M0 Git and CI evidence.
+
+## M1A design system
+
+The design-system foundation passed local review and is approved for commit. The review resolved tooltip dismissal and narrow-screen fit, navigation-overlay dismissal, and password field styling. The local regression suite passed 42 unit, 8 integration, and 12 Chromium tests, including four axe scans. Milestone closure is pending hosted Foundation CI on `dev`. The [M1A implementation record](design/M1A_IMPLEMENTATION.md) tracks the Stitch references, component inventory, and verification limits. M1B and later milestones remain unstarted.

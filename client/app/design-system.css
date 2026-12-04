@@ -1,0 +1,256 @@
+@layer components {
+  .ds-container {
+    width: 100%;
+    max-width: var(--layout-width, var(--public-width));
+    margin-inline: auto;
+    padding-inline: var(--gutter);
+  }
+
+  .ds-masthead,
+  .ds-article-title,
+  .ds-editorial-heading,
+  .ds-editorial-subheading,
+  .ds-card-title {
+    font-family: var(--font-serif);
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+
+  .ds-masthead {
+    font-size: clamp(2.25rem, 1.7rem + 2.25vw, 3.5rem);
+    line-height: 1.14;
+  }
+  .ds-article-title {
+    font-size: clamp(2rem, 1.6rem + 1.75vw, 3rem);
+    line-height: 1.2;
+  }
+  .ds-editorial-heading {
+    font-size: clamp(1.5rem, 1.25rem + 1vw, 2rem);
+    line-height: 1.3;
+  }
+  .ds-editorial-subheading {
+    font-size: clamp(1.25rem, 1.1rem + 0.65vw, 1.5rem);
+    line-height: 1.35;
+  }
+  .ds-card-title {
+    font-size: clamp(1.25rem, 1.1rem + 0.65vw, 1.5rem);
+    line-height: 1.3;
+  }
+  .ds-studio-title {
+    font-size: clamp(1.5rem, 1.25rem + 1vw, 2rem);
+    line-height: 1.25;
+    font-weight: 600;
+  }
+  .ds-ui-heading {
+    font-size: clamp(1.125rem, 1rem + 0.55vw, 1.5rem);
+    line-height: 1.35;
+    font-weight: 600;
+  }
+  .ds-ui {
+    font-size: 0.9375rem;
+    line-height: 1.5;
+  }
+  .ds-label {
+    font-size: 0.875rem;
+    line-height: 1.4;
+    font-weight: 500;
+  }
+  .ds-support {
+    font-size: 0.875rem;
+    line-height: 1.5;
+    color: var(--muted-foreground);
+  }
+  .ds-meta,
+  .ds-caption {
+    font-size: 0.8125rem;
+    line-height: 1.5;
+    color: var(--muted-foreground);
+  }
+  .ds-code {
+    font-family: var(--font-mono);
+    font-size: 0.875rem;
+    line-height: 1.65;
+  }
+  .ds-numeric {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ds-prose {
+    max-width: var(--reading-width);
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+  }
+
+  .ds-prose :where(p, ul, ol, blockquote, figure, pre, section) + * {
+    margin-block-start: 1em;
+  }
+  .ds-prose :where(h2, h3) {
+    margin-block: 1.5em 0.5em;
+  }
+  .ds-prose :where(ul, ol) {
+    padding-inline-start: 1.4em;
+  }
+  .ds-prose ul {
+    list-style: disc;
+  }
+  .ds-prose ol {
+    list-style: decimal;
+  }
+
+  .ds-control {
+    min-block-size: 2.75rem;
+    max-inline-size: 100%;
+    transition-property: color, background-color, border-color, box-shadow;
+    transition-duration: var(--motion-control);
+  }
+
+  .ds-input {
+    width: 100%;
+    border: 1px solid var(--input);
+    border-radius: var(--radius);
+    background: var(--card);
+    color: var(--foreground);
+    padding: 0.5rem 0.75rem;
+    font-size: 1rem;
+  }
+
+  .ds-input::placeholder {
+    color: var(--muted-foreground);
+  }
+  .ds-input:read-only:is(input, textarea) {
+    background: var(--muted);
+  }
+  .ds-input[aria-invalid="true"] {
+    border-color: var(--destructive);
+  }
+  .ds-input:disabled {
+    background: var(--disabled);
+    color: var(--disabled-foreground);
+  }
+  .ds-choice {
+    inline-size: 1.125rem;
+    block-size: 1.125rem;
+    accent-color: var(--primary);
+    flex: none;
+  }
+  .ds-choice-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.625rem;
+  }
+
+  .ds-progress[value] {
+    appearance: none;
+    overflow: hidden;
+    border-radius: 999px;
+    background: var(--muted);
+  }
+  .ds-progress::-webkit-progress-bar {
+    background: var(--muted);
+  }
+  .ds-progress::-webkit-progress-value {
+    background: var(--primary);
+  }
+  .ds-progress::-moz-progress-bar {
+    background: var(--primary);
+  }
+
+  .ds-modal {
+    max-inline-size: min(30rem, calc(100vw - 2rem));
+    max-block-size: calc(100dvh - 2rem);
+    margin: auto;
+    overflow: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    background: var(--popover);
+    color: var(--foreground);
+    box-shadow: var(--overlay-shadow);
+  }
+  .ds-modal::backdrop {
+    background: var(--overlay);
+  }
+  .ds-modal[open] {
+    animation: ds-reveal var(--motion-dialog) ease-out;
+  }
+  .ds-sheet {
+    inset: 0 0 0 auto;
+    margin: 0;
+    inline-size: min(24rem, 100vw);
+    max-inline-size: 100vw;
+    max-block-size: 100dvh;
+    block-size: 100dvh;
+    border-radius: 0;
+  }
+  .ds-sheet[open] {
+    animation-duration: var(--motion-drawer);
+  }
+  .ds-popover {
+    inset: auto;
+    position-area: bottom span-right;
+    position-try-fallbacks: flip-inline, flip-block;
+    margin: 0.375rem 0 0;
+    max-inline-size: min(20rem, calc(100vw - 2rem));
+    max-block-size: min(22rem, calc(100dvh - 2rem));
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--popover);
+    color: var(--foreground);
+    box-shadow: var(--overlay-shadow);
+  }
+  @supports not (position-area: bottom span-right) {
+    .ds-popover {
+      inset: 0;
+      margin: auto;
+    }
+  }
+  .ds-popover:popover-open {
+    animation: ds-reveal var(--motion-menu) ease-out;
+  }
+
+  @keyframes ds-reveal {
+    from {
+      opacity: 0;
+      translate: 0 0.25rem;
+    }
+    to {
+      opacity: 1;
+      translate: 0;
+    }
+  }
+
+  @media (min-width: 48rem) {
+    .ds-prose {
+      font-size: 1.1875rem;
+    }
+    .ds-control {
+      min-block-size: 2.5rem;
+    }
+    .ds-control-compact {
+      min-block-size: 2rem;
+    }
+  }
+
+  @media (max-width: 39.999rem) {
+    .ds-sheet {
+      inset: auto 0 0;
+      margin: 0;
+      inline-size: 100%;
+      block-size: auto;
+      max-block-size: 90dvh;
+      border-radius: 0.75rem 0.75rem 0 0;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .ds-control,
+    .ds-modal[open],
+    .ds-popover:popover-open {
+      animation: none;
+      transition: none;
+    }
+  }
+}

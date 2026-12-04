@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./design-system.css";
 @source not "../src/assets";
 @custom-variant dark (&:where(.dark, .dark *));
 
@@ -21,12 +22,13 @@
   --ring: #5044e5;
   --hover-surface: #f4f4f1;
   --disabled: #ececea;
-  --disabled-foreground: #6e6e76;
+  --disabled-foreground: #686870;
   --success: #166534;
   --success-background: #e8f5eb;
   --warning: #854d0e;
   --warning-background: #fff4d9;
   --destructive: #b91c1c;
+  --destructive-foreground: #ffffff;
   --destructive-background: #fdebec;
   --info: #1d4ed8;
   --info-background: #eaf1ff;
@@ -34,6 +36,31 @@
   --code-background: #18181b;
   --code-foreground: #f4f4f5;
   --radius: 0.5rem;
+  --public-width: 80rem;
+  --article-width: 90rem;
+  --reading-width: 70ch;
+  --library-width: 67.5rem;
+  --form-width: 30rem;
+  --header-height: 3.75rem;
+  --studio-topbar-height: 4rem;
+  --sidebar-width: 15.5rem;
+  --sidebar-rail-width: 4.5rem;
+  --gutter: clamp(0.875rem, 3vw, 3rem);
+  --table-row-height: 3rem;
+  --motion-control: 140ms;
+  --motion-hover: 160ms;
+  --motion-menu: 180ms;
+  --motion-dialog: 200ms;
+  --motion-drawer: 240ms;
+  --overlay-shadow: 0 12px 36px rgb(0 0 0 / 12%);
+  --syntax-keyword: #c4b5fd;
+  --syntax-string: #86efac;
+  --syntax-comment: #a1a1aa;
+  --syntax-number: #fde68a;
+  --syntax-function: #93c5fd;
+  --chart-secondary: #0f766e;
+  --chart-tertiary: #854d0e;
+  --chart-quaternary: #475569;
 }
 
 .dark {
@@ -61,10 +88,21 @@
   --warning: #fde68a;
   --warning-background: #392c17;
   --destructive: #fca5a5;
+  --destructive-foreground: #18181b;
   --destructive-background: #3a2024;
   --info: #93c5fd;
   --info-background: #202d46;
   --overlay: rgb(0 0 0 / 65%);
+  --overlay-shadow: 0 12px 36px rgb(0 0 0 / 35%);
+  --chart-secondary: #5eead4;
+  --chart-tertiary: #fde68a;
+  --chart-quaternary: #cbd5e1;
+}
+
+@media (min-width: 48rem) {
+  :root {
+    --header-height: 4.5rem;
+  }
 }
 
 @theme inline {
@@ -95,6 +133,7 @@
   --color-warning: var(--warning);
   --color-warning-background: var(--warning-background);
   --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
   --color-destructive-background: var(--destructive-background);
   --color-info: var(--info);
   --color-info-background: var(--info-background);

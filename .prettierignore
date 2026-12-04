@@ -8,4 +8,6 @@ server/vercel.json
 docs/product/PRD.md
 docs/technical/TRD.md
 docs/technical/SDD.md
-docs/design/*.md
+docs/design/DESIGN_DIRECTION.md
+docs/design/DESIGN_SYSTEM.md
+docs/design/SCREEN_SPECIFICATIONS.md

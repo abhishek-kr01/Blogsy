@@ -37,7 +37,10 @@ export default function RootLayout({ children }: { children: ReactNode }) {
             </nav>
             <ThemeSelect />
           </header>
-          <main id="main" className="mx-auto max-w-3xl px-6 py-8">
+          <main
+            id="main"
+            className="mx-auto max-w-3xl px-4 py-8 sm:px-6 has-[.design-showcase]:max-w-none has-[.design-showcase]:px-0"
+          >
             {children}
           </main>
         </BlogsyTheme>
