@@ -56,10 +56,12 @@ The written SDD route names take precedence. Stitch calls the edit and preview s
 - Chromium checked light and dark at 320, 390, 768, 1024, 1280, 1440, 1920, and 2560 CSS pixels. It also checked 200% text sizing at 320px, long breadcrumbs, theme persistence, keyboard focus, Escape and focus return, active navigation, drawer width, sidebar collapse, and the editor settings sheet. The 31 representative screenshot files are in the ignored `test-results/m1b-review/` directory.
 - The local production build served the homepage and identity placeholders. Identity responses used `no-store`. Liveness returned 200 and readiness returned 503 with MongoDB deliberately unconfigured. The private specimen routes and M1A showcase returned 404. Fixture markers were absent from the server runtime and browser bundles. Direct HTTP requests for a sampled server-only source map returned 404. Graceful shutdown exited 0 and released the listener.
 
-Cross-browser and manual screen-reader verification remain pending, including native controls and overlay announcements. Hosted CI on the M1B changes awaits review and commit.
+Cross-browser and manual screen-reader verification remain pending, including native controls and overlay announcements.
 
 The final review covered the complete diff, 38 Stitch exports, and 31 implementation captures. It found no actionable issues before CI. The first hosted run measured a 321px homepage at a 320px viewport with 200% text sizing in both themes. The Newsletter link exceeded its footer column. The footer now reduces its column count as available space contracts. The regression test checks that the link fits its column as well as checking page overflow. [Initial hosted run](https://github.com/abhishek-kr01/Blogsy/actions/runs/47387337950)
 
 A local CI-mode run also caught the editor test checking the page while the cold preview request was still pending. The test now waits for the actual navigation response. The full local browser suite then passed with retries disabled.
+
+M1B is complete. The [implementation commit](https://github.com/abhishek-kr01/Blogsy/commit/a65863dd080131df2bbb231f4a925504d8afa115) and [CI correction](https://github.com/abhishek-kr01/Blogsy/commit/32ab32b3cc4302b844b1cdcd7ba3e1fc5fe07a36) are on `dev`. Hosted Foundation CI passed clean installation, Gitleaks, dependency audit, formatting, ESLint, strict TypeScript, unit and integration tests, production build, and Playwright. [Successful hosted run](https://github.com/abhishek-kr01/Blogsy/actions/runs/47389915124)
 
 M1C owns complete public and identity presentation. M2 owns real identity, authorization, sessions, and challenge enforcement. Publishing, editing, storage, and reader activity remain in their assigned feature milestones.

@@ -34,4 +34,4 @@ The [M1A implementation record](design/M1A_IMPLEMENTATION.md) tracks the Stitch 
 
 ## M1B application shells
 
-The public, reader identity, Library, Studio, editor, preview, and Studio identity shells passed final local review and are approved for commit on `dev`. All 71 local tests passed. The [M1B implementation record](design/M1B_IMPLEMENTATION.md) documents route availability, Stitch references, and verification. Milestone closure awaits hosted Foundation CI. M1C presentation and M2 identity work remain unstarted.
+**M1B is complete on `dev`.** All 71 local tests passed, and Foundation CI passed on the [M1B correction commit](https://github.com/abhishek-kr01/Blogsy/commit/32ab32b3cc4302b844b1cdcd7ba3e1fc5fe07a36). The [M1B implementation record](design/M1B_IMPLEMENTATION.md) documents route availability, Stitch references, and verification. M1C presentation and M2 identity work remain unstarted. [Hosted Foundation CI](https://github.com/abhishek-kr01/Blogsy/actions/runs/47389915124)
