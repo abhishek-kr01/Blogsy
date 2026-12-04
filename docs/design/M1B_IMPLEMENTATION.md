@@ -58,6 +58,8 @@ The written SDD route names take precedence. Stitch calls the edit and preview s
 
 Cross-browser and manual screen-reader verification remain pending, including native controls and overlay announcements. Hosted CI on the M1B changes awaits review and commit.
 
-The final review covered the complete diff, 38 Stitch exports, and 31 implementation captures. It found no actionable issues. The application and test code remain as verified in the local regression run. Hosted Foundation CI is the remaining milestone gate.
+The final review covered the complete diff, 38 Stitch exports, and 31 implementation captures. It found no actionable issues before CI. The first hosted run measured a 321px homepage at a 320px viewport with 200% text sizing in both themes. The Newsletter link exceeded its footer column. The footer now reduces its column count as available space contracts. The regression test checks that the link fits its column as well as checking page overflow. [Initial hosted run](https://github.com/abhishek-kr01/Blogsy/actions/runs/47387337950)
+
+A local CI-mode run also caught the editor test checking the page while the cold preview request was still pending. The test now waits for the actual navigation response. The full local browser suite then passed with retries disabled.
 
 M1C owns complete public and identity presentation. M2 owns real identity, authorization, sessions, and challenge enforcement. Publishing, editing, storage, and reader activity remain in their assigned feature milestones.

@@ -240,6 +240,8 @@ test("collapses the Studio sidebar and supports the tablet navigation drawer", a
 test("separates editor, settings, and private preview layouts", async ({
   page,
 }, testInfo) => {
+  // The development server compiles each editor route on its first request.
+  test.setTimeout(60_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`${development}/studio/articles/new`);
   await expect(
@@ -267,7 +269,14 @@ test("separates editor, settings, and private preview layouts", async ({
   await expect(trigger).toBeFocused();
 
   await page.goto(`${development}/studio/articles/layout-example/edit`);
+  const previewResponse = page.waitForResponse(
+    (response) =>
+      new URL(response.url()).pathname ===
+        "/studio/articles/layout-example/preview" &&
+      Boolean(response.headers()["content-type"]?.includes("text/x-component")),
+  );
   await page.getByRole("link", { name: "Preview", exact: true }).click();
+  expect((await previewResponse).ok()).toBe(true);
   await expect(
     page.getByRole("heading", { name: "Article preview" }),
   ).toBeVisible();
@@ -377,6 +386,22 @@ for (const theme of ["light", "dark"] as const) {
         await page.evaluate(() => document.documentElement.scrollWidth),
         `${path} at 200%`,
       ).toBeLessThanOrEqual(320);
+      if (capture === "publication") {
+        const newsletterFits = await page
+          .getByRole("link", { name: "Newsletter", exact: true })
+          .evaluate((link) => {
+            const column = link.closest("section");
+            return (
+              column !== null &&
+              link.getBoundingClientRect().right <=
+                column.getBoundingClientRect().right
+            );
+          });
+        expect(
+          newsletterFits,
+          "Newsletter stays inside its footer column",
+        ).toBe(true);
+      }
       await page.evaluate(() => {
         document.documentElement.style.fontSize = "";
       });

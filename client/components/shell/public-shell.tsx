@@ -87,7 +87,7 @@ export function PublicFooter() {
           </div>
           <nav
             aria-label="Footer"
-            className="grid grid-cols-2 gap-5 md:grid-cols-3 lg:col-span-3"
+            className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-5 md:grid-cols-3 lg:col-span-3"
           >
             {footerGroups.map(({ label, links }) => (
               <section key={label}>
