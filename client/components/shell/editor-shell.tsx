@@ -2,8 +2,8 @@
 
 import { Bold, Italic, Link2, Settings2 } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
-import { FormattingBar } from "@/components/editorial/workspace";
+import { useState, type ReactNode } from "react";
+import { FormattingBar, SaveStatus } from "@/components/editorial/workspace";
 import { Breadcrumb } from "@/components/shared/navigation";
 import { ThemeSelect } from "@/components/theme";
 import { Button, IconButton } from "@/components/ui/button";
@@ -27,7 +27,17 @@ function ArticleSettings({ prefix }: { prefix: string }) {
   );
 }
 
-export function EditorShell({ mode }: { mode: "new" | "edit" }) {
+export function EditorShell({
+  mode,
+  saveState = "unsaved",
+  published = false,
+  children,
+}: {
+  mode: "new" | "edit";
+  saveState?: "unsaved" | "saving" | "saved";
+  published?: boolean;
+  children?: ReactNode;
+}) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const title = mode === "new" ? "New article" : "Edit article";
 
@@ -42,7 +52,14 @@ export function EditorShell({ mode }: { mode: "new" | "edit" }) {
                 { label: title },
               ]}
             />
-            <Status tone="neutral">Layout preview</Status>
+            <div className="flex flex-wrap gap-2">
+              <Status tone={published ? "success" : "neutral"}>
+                {published
+                  ? "Illustrative published article"
+                  : "Layout preview · Draft"}
+              </Status>
+              <SaveStatus state={saveState} />
+            </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <div className="hidden sm:block">
@@ -100,7 +117,7 @@ export function EditorShell({ mode }: { mode: "new" | "edit" }) {
               </IconButton>
             </FormattingBar>
             <div className="min-h-56 rounded-lg border border-border bg-card p-5 sm:p-8">
-              <p className="ds-support">Writing area</p>
+              {children ?? <p className="ds-support">Writing area</p>}
             </div>
           </div>
         </section>

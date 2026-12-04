@@ -2,12 +2,33 @@ import { notFound } from "next/navigation";
 
 export default async function EditArticle({
   params,
+  searchParams,
 }: PageProps<"/studio/articles/[id]/edit">) {
   if (process.env.NODE_ENV === "development") {
     const { id } = await params;
     if (id !== "layout-example") notFound();
     const { EditorShell } = await import("@/components/shell/editor-shell");
-    return <EditorShell mode="edit" />;
+    const { EditorialProse } = await import("@/components/editorial/reading");
+    const { articles } = await import("@/components/experience/articles");
+    const { specimen } = await searchParams;
+    return (
+      <EditorShell
+        mode="edit"
+        published={specimen === "published"}
+        saveState={
+          specimen === "saving"
+            ? "saving"
+            : specimen === "saved"
+              ? "saved"
+              : "unsaved"
+        }
+      >
+        <EditorialProse>
+          <h2 className="ds-editorial-heading">{articles[0].title}</h2>
+          <p>{articles[0].excerpt}</p>
+        </EditorialProse>
+      </EditorShell>
+    );
   }
   notFound();
 }

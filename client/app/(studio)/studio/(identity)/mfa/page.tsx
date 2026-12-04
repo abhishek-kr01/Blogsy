@@ -1,18 +1,21 @@
-import Link from "next/link";
+import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
-export default function StudioMfa() {
+export const metadata: Metadata = { title: "Two-factor authentication" };
+
+export default async function IdentityPage({
+  searchParams,
+}: PageProps<"/studio/mfa">) {
   if (process.env.NODE_ENV === "development") {
+    const { IdentityForm } =
+      await import("@/components/experience/identity-form");
+    const { identityState } =
+      await import("@/components/experience/identity-state");
     return (
-      <>
-        <h1 className="ds-editorial-heading">Two-factor authentication</h1>
-        <p className="ds-ui text-muted-foreground">
-          Verification requires an administrator sign-in.
-        </p>
-        <Link href="/studio/sign-in" className="ds-label w-fit py-2">
-          Back to Studio sign-in
-        </Link>
-      </>
+      <IdentityForm
+        mode="mfa"
+        state={identityState((await searchParams).specimen)}
+      />
     );
   }
   notFound();

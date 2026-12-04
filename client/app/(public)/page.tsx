@@ -3,23 +3,41 @@ import Image from "next/image";
 import { connection } from "next/server";
 import { Suspense } from "react";
 import blogIcon from "@/src/assets/blog_icon.png";
+import { PublicationHome } from "@/components/experience/publication";
 
-async function PublicationHeading() {
+async function HomeContent({
+  searchParams,
+}: Pick<PageProps<"/">, "searchParams">) {
   await connection();
-  return <h1 className="ds-masthead">{getPublicationName()}</h1>;
+  const name = getPublicationName();
+  if (process.env.NODE_ENV === "development") {
+    if ((await searchParams).specimen === "populated") {
+      const { articles } = await import("@/components/experience/articles");
+      return (
+        <PublicationHome
+          name={name}
+          articles={articles}
+          series={{
+            href: "/articles/quiet-systems",
+            title: "Quiet systems notes",
+            description:
+              "Practical notes on making software easier to operate.",
+            count: 1,
+          }}
+        />
+      );
+    }
+  }
+  return <PublicationHome name={name} />;
 }
 
-export default function Home() {
+export default function Home({ searchParams }: PageProps<"/">) {
   return (
-    <div className="grid max-w-[var(--reading-width)] gap-4 py-4 sm:py-10">
+    <div className="grid min-w-0 gap-3 py-4 sm:py-8">
       <Image src={blogIcon} width={32} height={32} alt="" />
       <Suspense fallback={<p role="status">Loading Blogsy…</p>}>
-        <PublicationHeading />
+        <HomeContent searchParams={searchParams} />
       </Suspense>
-      <p className="ds-prose text-muted-foreground">
-        A thoughtful space for technology, artificial intelligence, careers, and
-        ideas worth exploring.
-      </p>
     </div>
   );
 }

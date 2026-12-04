@@ -34,4 +34,8 @@ The [M1A implementation record](design/M1A_IMPLEMENTATION.md) tracks the Stitch 
 
 ## M1B application shells
 
-**M1B is complete on `dev`.** All 71 local tests passed, and Foundation CI passed on the [M1B correction commit](https://github.com/abhishek-kr01/Blogsy/commit/32ab32b3cc4302b844b1cdcd7ba3e1fc5fe07a36). The [M1B implementation record](design/M1B_IMPLEMENTATION.md) documents route availability, Stitch references, and verification. M1C presentation and M2 identity work remain unstarted. [Hosted Foundation CI](https://github.com/abhishek-kr01/Blogsy/actions/runs/47389915124)
+**M1B is complete on `dev`.** All 71 local tests passed, and Foundation CI passed on the [M1B correction commit](https://github.com/abhishek-kr01/Blogsy/commit/32ab32b3cc4302b844b1cdcd7ba3e1fc5fe07a36). The [M1B implementation record](design/M1B_IMPLEMENTATION.md) documents route availability, Stitch references, and verification. [Hosted Foundation CI](https://github.com/abhishek-kr01/Blogsy/actions/runs/47389915124)
+
+## M1C experience integration
+
+M1C is locally implemented and verified for review. The full local regression suite passed 79 tests, and 12 focused checks passed across Chromium, Firefox, and WebKit. The [M1C implementation record](design/M1C_IMPLEMENTATION.md) documents production availability, screenshots, accessibility evidence, and remaining limits. M1 closure awaits review and hosted CI. M2 has not started.

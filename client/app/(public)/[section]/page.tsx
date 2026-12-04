@@ -9,7 +9,6 @@ const sections = [
   ...publicationDestinations,
   ...resourceDestinations,
   ...legalDestinations,
-  { href: "/search", label: "Search" },
 ];
 
 export default async function PublicSection({
@@ -23,9 +22,7 @@ export default async function PublicSection({
     <div className="grid max-w-[var(--reading-width)] gap-3">
       <h1 className="ds-masthead">{destination.label}</h1>
       <p className="ds-ui text-muted-foreground">
-        {section === "search"
-          ? "Search is not available yet."
-          : "This section is not available yet."}
+        This section is not available yet.
       </p>
     </div>
   );

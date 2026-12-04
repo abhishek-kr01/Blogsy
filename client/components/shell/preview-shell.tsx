@@ -4,7 +4,13 @@ import type { ReactNode } from "react";
 import { ThemeSelect } from "@/components/theme";
 import { Status } from "@/components/ui/feedback";
 
-export function PreviewShell({ children }: { children: ReactNode }) {
+export function PreviewShell({
+  children,
+  live = false,
+}: {
+  children: ReactNode;
+  live?: boolean;
+}) {
   return (
     <>
       <header className="border-b border-border bg-card">
@@ -18,6 +24,9 @@ export function PreviewShell({ children }: { children: ReactNode }) {
           </Link>
           <div className="flex flex-wrap items-center gap-2">
             <Status tone="neutral">Private preview</Status>
+            <Status tone={live ? "success" : "warning"}>
+              {live ? "Illustrative published version" : "Illustrative draft"}
+            </Status>
             <ThemeSelect compact />
           </div>
         </div>

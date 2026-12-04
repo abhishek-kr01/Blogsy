@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { Alert, Progress } from "@/components/ui/feedback";
 
 export function EditorialProse({ children }: { children: ReactNode }) {
-  return <div className="ds-prose">{children}</div>;
+  return <div className="ds-prose min-w-0">{children}</div>;
 }
 
 export function Quote({
