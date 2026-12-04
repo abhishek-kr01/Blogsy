@@ -38,4 +38,10 @@ The [M1A implementation record](design/M1A_IMPLEMENTATION.md) tracks the Stitch 
 
 ## M1C experience integration
 
-M1C is locally implemented and verified for review. The full local regression suite passed 79 tests, and 12 focused checks passed across Chromium, Firefox, and WebKit. The [M1C implementation record](design/M1C_IMPLEMENTATION.md) documents production availability, screenshots, accessibility evidence, and remaining limits. M1 closure awaits review and hosted CI. M2 has not started.
+**M1C is complete on `dev`.** The representative experiences and final review correction are in [`641ead6`](https://github.com/abhishek-kr01/Blogsy/commit/641ead6272d813444fc1040df7e5ff8ef4e7df78). All configured hosted checks passed. The full local regression suite passed 79 tests, and 12 focused checks passed across Chromium, Firefox, and WebKit. The [M1C implementation record](design/M1C_IMPLEMENTATION.md) documents production availability, design evidence, and verification limits. [Hosted Foundation CI](https://github.com/abhishek-kr01/Blogsy/actions/runs/47406439280)
+
+## M1 experience foundation
+
+**M1 is complete on `dev`.** M1A established the design system, M1B added the responsive application shells and navigation, and M1C integrated representative experiences and shared states. The review verified production route restrictions and preserved the main-only deployment configuration.
+
+Manual screen-reader, native picker popup, and actual Safari and mobile-device checks remain release-readiness work. Original Stitch screenshots were unavailable, and the locally rendered references used suppressed remote fonts and imagery. M2 has not started.

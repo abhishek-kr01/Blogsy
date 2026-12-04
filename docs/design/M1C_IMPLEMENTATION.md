@@ -1,6 +1,6 @@
 # M1C experience integration
 
-M1C starts from approved `dev` commit `226f020f29db7170572c9d77195338fbad1f7f5b`. The existing Express and Next.js architecture, route groups, theme provider and deployment workflow remain in place. The implementation is local for review. M1 milestone closure requires approval and hosted Foundation CI.
+M1C starts from approved `dev` commit `226f020f29db7170572c9d77195338fbad1f7f5b`. The existing Express and Next.js architecture, route groups, theme provider and deployment workflow remain in place. The reviewed implementation is in [`641ead6`](https://github.com/abhishek-kr01/Blogsy/commit/641ead6272d813444fc1040df7e5ff8ef4e7df78).
 
 ## Route availability
 
@@ -102,6 +102,8 @@ Manual screen-reader verification remains open because this session could not ru
 
 Final review found one P2 identity presentation issue. Validation now associates the error before moving focus, and all development identity forms ask for example values. The browser regression checks the association when focus arrives. The scoped form-status assertion and serial cross-browser run retain the original interaction assertions. No dependencies or structural refactors were needed.
 
-PRD §14 and SDD §19 define the M1 gate as the reviewed design system, responsive shells, routing, shared states, and review of the public, Library, and Studio layouts. The remaining screen-reader, native picker, and actual Safari/mobile-device checks carry forward under PRD NFR-02, TRD §19, and M8 release readiness. Hosted Foundation CI is the remaining M1 closure step.
+PRD §14 and SDD §19 define the M1 gate as the reviewed design system, responsive shells, routing, shared states, and review of the public, Library, and Studio layouts. The remaining screen-reader, native picker, and actual Safari/mobile-device checks carry forward under PRD NFR-02, TRD §19, and M8 release readiness.
+
+Hosted Foundation CI passed on `641ead6`, including clean installation, Gitleaks, dependency audit, formatting, ESLint, strict TypeScript, unit tests, integration tests, the production build, and Playwright. The test counts above come from local runs. The configured hosted steps all passed. M1A, M1B, M1C, and M1 Experience Foundation are complete. [Hosted Foundation CI](https://github.com/abhishek-kr01/Blogsy/actions/runs/47406439280)
 
 M2 can wire server-side accounts, verification and recovery, then secure sessions, OAuth and Studio MFA. Keep the workspace gates until server-side access and reader ownership checks are in place and covered by negative tests.
