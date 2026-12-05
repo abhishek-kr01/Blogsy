@@ -84,4 +84,6 @@ Release verification still requires live isolated R2, Render memory and egress s
 
 ## M4 reader community
 
-M4 implementation is ready for review on `dev`. All 141 local tests passed, along with the production build. The [implementation record](technical/M4_IMPLEMENTATION.md) describes the reader library, private history, discussions, moderation, reports, notification integration and deletion cleanup. Hosted Foundation CI is pending implementation approval.
+**M4 is complete on `dev`.** Final review verified reader ownership, private opt-in history, published-article visibility, first-comment approval, MFA-only moderation, and resumable account-deletion cleanup. The review also corrected commenter trust so approving an edit cannot undo a revocation. All configured hosted Foundation CI gates passed, including 56 unit, 53 MongoDB replica-set integration and 32 Chromium tests. [Implementation commit](https://github.com/abhishek-kr01/Blogsy/commit/dafcc5cf1cbeee44072edfbdfcd596e2b9849eaf) · [Hosted Foundation CI](https://github.com/abhishek-kr01/Blogsy/actions/runs/47547599691) · [Implementation record](technical/M4_IMPLEMENTATION.md)
+
+Live-provider, performance, manual assistive-technology and actual-device checks remain open for release verification. M5 remains pending approval.

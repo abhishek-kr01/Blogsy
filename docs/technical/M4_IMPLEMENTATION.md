@@ -1,6 +1,6 @@
 # M4 reader community
 
-M4 is implemented on the approved `1316cfa47beeea594b3c5c9a2dd5dbaadc3e324f` dev baseline. Review, commit and hosted Foundation CI are pending.
+M4 started from the approved `1316cfa47beeea594b3c5c9a2dd5dbaadc3e324f` dev baseline. The reviewed implementation is in [`dafcc5c`](https://github.com/abhishek-kr01/Blogsy/commit/dafcc5cf1cbeee44072edfbdfcd596e2b9849eaf).
 
 ## Reader and moderation journeys
 
@@ -26,8 +26,10 @@ The public API exposes approved comments and replies under `/api/v1/articles/:id
 - Chromium exercised a reader saving and liking an article, the keyboard-operated history consent switch, a private first post, MFA owner approval, the public result, and removal from the library. The approved-reader discussion passed the automated axe scan and the 390-pixel reflow check.
 - Strict TypeScript, ESLint, tracked and M4 file formatting, production build and the dependency audit passed. The npm audit reported zero vulnerabilities.
 
-Hosted Foundation CI, live-provider checks, Render sizing, bandwidth and latency measurements, manual assistive-technology verification and physical device checks remain open.
+Live-provider checks, Render sizing, bandwidth and latency measurements, manual assistive-technology verification and physical device checks remain open.
 
 ## Final review
 
 Approving an edit to an already-public comment now preserves revoked commenter trust. First publication of a pending comment still establishes trust. The regression checks also verify that the Studio owner cannot read reader history.
+
+The final review confirmed the PRD and SDD acceptance criteria for reader journeys, community privacy, first-comment trust, moderation, reporting and concurrency. After the correction, 109 local unit and integration tests passed, along with formatting, ESLint, strict TypeScript and the production build. Hosted Foundation CI passed all gates with 56 unit, 53 isolated MongoDB replica-set integration and 32 Chromium tests. GitHub recorded zero deployments for the implementation push. M4 is complete on `dev`. [Passing hosted run](https://github.com/abhishek-kr01/Blogsy/actions/runs/47547599691)
