@@ -2,6 +2,7 @@ import { randomUUID, createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import axeCore from "axe-core";
 import mongoose from "mongoose";
+import sharp from "sharp";
 
 const base = "http://127.0.0.1:4175";
 const testMongo = process.env.BLOGSY_TEST_MONGODB_URI;
@@ -124,6 +125,36 @@ test("completes verification, reader sign-in and sign-out, and password recovery
   ).toBeVisible();
   await expect(
     page.getByText("Google sign-in is unavailable in this environment."),
+  ).toBeVisible();
+  const avatar = await sharp({
+    create: { width: 64, height: 64, channels: 3, background: "#537c91" },
+  })
+    .png()
+    .toBuffer();
+  await page.getByLabel("Image file").setInputFiles({
+    name: "avatar.png",
+    mimeType: "image/png",
+    buffer: avatar,
+  });
+  await page.getByRole("button", { name: "Upload avatar" }).click();
+  await expect(
+    page.getByRole("img", { name: "Your profile avatar" }),
+  ).toBeVisible();
+  const originalAvatar = await page
+    .getByRole("img", { name: "Your profile avatar" })
+    .getAttribute("src");
+  await page.getByLabel("Image file").setInputFiles({
+    name: "replacement.png",
+    mimeType: "image/png",
+    buffer: avatar,
+  });
+  await page.getByRole("button", { name: "Replace avatar" }).click();
+  await expect(
+    page.getByRole("img", { name: "Your profile avatar" }),
+  ).not.toHaveAttribute("src", originalAvatar!);
+  await page.getByRole("button", { name: "Remove avatar" }).click();
+  await expect(
+    page.getByRole("img", { name: "Profile initials" }),
   ).toBeVisible();
   await page.goto(base);
   await page.getByRole("button", { name: "Reader account" }).click();

@@ -5,13 +5,14 @@ import type { renderDocument } from "./document.ts";
 type Id = mongo.ObjectId;
 export type ArticleContent = Omit<
   DraftInput,
-  "categoryId" | "tagIds" | "seriesId"
+  "categoryId" | "tagIds" | "seriesId" | "coverAssetId" | "seo"
 > &
   ReturnType<typeof renderDocument> & {
     categoryId: Id | null;
     tagIds: Id[];
     seriesId: Id | null;
-    coverAssetId: null;
+    coverAssetId: Id | null;
+    seo: { title: string; description: string; socialAssetId?: Id | null };
   };
 export type Article = {
   _id: Id;
@@ -46,6 +47,7 @@ export type Taxonomy = {
   description: string;
   active: boolean;
   orderVersion?: number;
+  coverAssetId?: Id | null;
   referenceVersion: number;
   createdAt: Date;
   updatedAt: Date;

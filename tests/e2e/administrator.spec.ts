@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 import axeCore from "axe-core";
 import { mongo } from "mongoose";
 import { generate } from "otplib";
+import sharp from "sharp";
 import { provisionOwner } from "../../server/dist/modules/auth/owner.js";
 import { loadAuthSettings } from "../../server/dist/modules/auth/settings.js";
 
@@ -401,7 +402,146 @@ test("creates and edits private drafts, manages taxonomy, duplicates content, an
       (
         await page.request.get(base + "/studio/articles/" + copyId + "/preview")
       ).status(),
+    ).toBe(200);
+    expect(
+      (
+        await request.get(base + "/studio/articles/" + copyId + "/preview")
+      ).status(),
     ).toBe(404);
+
+    const synthetic = await sharp({
+      create: { width: 960, height: 510, channels: 3, background: "#536987" },
+    })
+      .png()
+      .toBuffer();
+    const uploadImage = (name: string) =>
+      page
+        .getByLabel("Image file")
+        .setInputFiles({ name, mimeType: "image/png", buffer: synthetic });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.goto(base + "/studio/media");
+    await uploadImage("preview-" + suffix + ".png");
+    await page
+      .getByRole("button", { name: "Upload image", exact: true })
+      .press("Enter");
+    await expect(
+      page.getByRole("status").filter({ hasText: "Image is ready." }),
+    ).toBeVisible();
+    const thumbnail = page
+      .getByRole("listitem")
+      .filter({ hasText: "preview-" + suffix })
+      .locator("img");
+    await expect
+      .poll(() =>
+        thumbnail.evaluate((image: HTMLImageElement) => image.naturalWidth),
+      )
+      .toBeGreaterThan(1);
+    const asset = await thumbnail.getAttribute("src");
+    if (!asset) throw Error("Expected a private image URL.");
+    const assetURL = new URL(asset, base);
+    expect(assetURL.origin).toBe(base);
+    expect((await request.get(assetURL.href)).status()).toBe(401);
+    expect(
+      (
+        await page.request.get(
+          base +
+            "/_next/image?url=" +
+            encodeURIComponent(assetURL.pathname + assetURL.search) +
+            "&w=640&q=75",
+        )
+      ).status(),
+    ).toBe(400);
+    await scan(page);
+    if (!process.env.CI)
+      await page.screenshot({
+        path: testInfo.outputPath("m3b-media-desktop.png"),
+        animations: "disabled",
+      });
+    await page.goto(editorURL);
+    await content.click();
+    await content.press("Control+End");
+    async function chooseImage(label: string, caption?: string) {
+      await page.getByRole("button", { name: label, exact: true }).click();
+      const picker = page.getByRole("dialog", { name: label, exact: true });
+      await picker
+        .getByRole("listitem")
+        .filter({ hasText: "preview-" + suffix })
+        .getByRole("button", { name: "Choose image" })
+        .press("Enter");
+      if (caption) {
+        await picker.getByLabel("Alt text").fill("Synthetic editorial image");
+        await picker.getByLabel("Caption").fill(caption);
+      }
+      await picker
+        .getByRole("button", { name: "Use selected image" })
+        .press("Enter");
+    }
+    await chooseImage("Insert image", "Private image caption");
+    await expect(content.getByText("Private image caption")).toBeVisible();
+    await page
+      .getByRole("button", { name: "Article settings", exact: true })
+      .click();
+    await chooseImage("Choose cover image");
+    await page
+      .getByLabel("Cover alt text")
+      .filter({ visible: true })
+      .fill("Synthetic cover image");
+    await chooseImage("Choose SEO social image");
+    await page.getByRole("button", { name: "Save draft", exact: true }).click();
+    await expect(
+      page.getByRole("status").filter({ hasText: /Revision 2 saved/ }),
+    ).toBeVisible();
+    await page.reload();
+    await expect(content.getByText("Private image caption")).toBeVisible();
+    await page.getByRole("link", { name: "Preview saved draft" }).click();
+    await expect(page).toHaveURL(/\/studio\/articles\/[a-f0-9]{24}\/preview$/);
+    const inline = page
+      .getByRole("article")
+      .getByRole("img", { name: "Synthetic editorial image" });
+    await inline.scrollIntoViewIfNeeded();
+    await expect
+      .poll(() =>
+        inline.evaluate((image: HTMLImageElement) => image.naturalWidth),
+      )
+      .toBeGreaterThan(1);
+    await expect(
+      page.getByRole("img", { name: "Synthetic cover image" }),
+    ).toBeVisible();
+    await expect(page.getByText("Private image caption")).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(390);
+    await scan(page);
+    if (!process.env.CI)
+      await page.screenshot({
+        path: testInfo.outputPath("m3b-preview-mobile.png"),
+        animations: "disabled",
+        fullPage: true,
+      });
+    await page.getByRole("link", { name: "Return to editor" }).click();
+    await expect(content.getByText("Private image caption")).toBeVisible();
+    await page.goto(base + "/studio/media");
+    const used = page
+      .getByRole("listitem")
+      .filter({ hasText: "preview-" + suffix });
+    await used.getByRole("button", { name: "Delete image" }).click();
+    await page.getByRole("button", { name: "Confirm deletion" }).click();
+    await expect(
+      page.getByRole("alert").filter({ hasText: "This image is in use" }),
+    ).toBeVisible();
+    await uploadImage("unused-" + suffix + ".png");
+    await page
+      .getByRole("button", { name: "Upload image", exact: true })
+      .click();
+    const unused = page
+      .getByRole("listitem")
+      .filter({ hasText: "unused-" + suffix });
+    await unused.getByRole("button", { name: "Delete image" }).click();
+    await page.getByRole("button", { name: "Confirm deletion" }).click();
+    await expect(unused).toHaveCount(0, { timeout: 12_000 });
 
     await page.goto(base + "/studio/content/categories");
     await page.getByRole("button", { name: "Delete", exact: true }).click();

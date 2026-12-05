@@ -6,17 +6,22 @@ import { Status } from "@/components/ui/feedback";
 
 export function PreviewShell({
   children,
-  live = false,
+  editorHref,
+  versionLabel,
+  tone = "warning",
 }: {
   children: ReactNode;
-  live?: boolean;
+  editorHref: string;
+  versionLabel: string;
+  tone?: "warning" | "success";
 }) {
   return (
     <>
       <header className="border-b border-border bg-card">
         <div className="ds-container flex min-h-[var(--studio-topbar-height)] flex-wrap items-center justify-between gap-2 py-2 [--layout-width:var(--article-width)]">
           <Link
-            href="/studio/articles/layout-example/edit"
+            href={editorHref}
+            prefetch={false}
             className="ds-label inline-flex min-h-11 items-center gap-2 text-foreground no-underline hover:underline"
           >
             <ArrowLeft aria-hidden="true" className="size-4 shrink-0" /> Return
@@ -24,9 +29,7 @@ export function PreviewShell({
           </Link>
           <div className="flex flex-wrap items-center gap-2">
             <Status tone="neutral">Private preview</Status>
-            <Status tone={live ? "success" : "warning"}>
-              {live ? "Illustrative published version" : "Illustrative draft"}
-            </Status>
+            <Status tone={tone}>{versionLabel}</Status>
             <ThemeSelect compact />
           </div>
         </div>

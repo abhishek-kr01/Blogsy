@@ -16,7 +16,9 @@ export type DraftInput = {
   categoryId: string | null;
   tagIds: string[];
   seriesId: string | null;
-  seo: { title: string; description: string };
+  coverAssetId?: string | null;
+  coverAlt?: string;
+  seo: { title: string; description: string; socialAssetId?: string | null };
   commentsEnabled: boolean;
   featured: boolean;
 };
@@ -28,6 +30,7 @@ export type TaxonomyEntry = {
   slug: string;
   description: string;
   active: boolean;
+  coverAssetId?: string | null;
 };
 export type EditorialPage<T> = {
   items: T[];

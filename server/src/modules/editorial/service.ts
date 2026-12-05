@@ -10,6 +10,7 @@ import { mongo } from "mongoose";
 import type { z } from "zod";
 import { AccountError } from "../auth/account.ts";
 import { authCollections } from "../auth/store.ts";
+import { mediaCollections, mediaReferences } from "../media/store.ts";
 import { renderDocument } from "./document.ts";
 import type {
   articleQuery,
@@ -78,7 +79,9 @@ function editable(content: ArticleContent) {
     categoryId: categoryId?.toHexString() ?? null,
     tagIds: tagIds.map((id) => id.toHexString()),
     seriesId: seriesId?.toHexString() ?? null,
-    seo,
+    coverAssetId: content.coverAssetId?.toHexString() ?? null,
+    coverAlt: content.coverAlt ?? "",
+    seo: { ...seo, socialAssetId: seo.socialAssetId?.toHexString() ?? null },
     commentsEnabled,
     featured,
   };
@@ -112,13 +115,31 @@ const taxDto = ({
   slug,
   description,
   active,
+  coverAssetId,
 }: Taxonomy): TaxonomyEntry => ({
   id: _id.toHexString(),
   name,
   slug,
   description,
   active,
+  ...(coverAssetId !== undefined
+    ? { coverAssetId: coverAssetId?.toHexString() ?? null }
+    : {}),
 });
+function draftImages(content: ArticleContent) {
+  return [
+    ...(content.coverAssetId
+      ? [{ assetId: content.coverAssetId, fieldKey: "cover" }]
+      : []),
+    ...(content.seo.socialAssetId
+      ? [{ assetId: content.seo.socialAssetId, fieldKey: "social" }]
+      : []),
+    ...(content.imageIds ?? []).map((id, index) => ({
+      assetId: new mongo.ObjectId(id),
+      fieldKey: "inline:" + index,
+    })),
+  ];
+}
 const ids = (value: Id | Id[] | null): Id[] =>
   Array.isArray(value) ? value : value ? [value] : [];
 const status = (row: Article): ArticleListItem["status"] => {
@@ -252,6 +273,16 @@ export function editorial(db: mongo.Db, client: mongo.MongoClient, owner: Id) {
     };
     await reserve(slug, _id, session);
     await articles.insertOne(row, { session });
+    if (source)
+      await mediaReferences(
+        db,
+        session,
+        "DRAFT",
+        _id,
+        owner,
+        draftImages(draft),
+        "ARTICLE",
+      );
     await audit(
       "ARTICLE",
       _id,
@@ -268,6 +299,73 @@ export function editorial(db: mongo.Db, client: mongo.MongoClient, owner: Id) {
         create((await get(id, session)).draft, session),
       ),
     get: async (id: Id) => dto(await get(id)),
+    async preview(id: Id) {
+      return transact(async (session) => {
+        const row = await get(id, session);
+        if (row.lifecycle !== "ACTIVE") throw missing();
+        const rendered = renderDocument(row.draft.editorJson, true);
+        const media = mediaCollections(db);
+        const expected = draftImages({
+          ...row.draft,
+          imageIds: rendered.imageIds,
+        }).filter((item) => item.fieldKey !== "social");
+        for (const item of expected) {
+          const asset = await media.assets.findOne(
+            {
+              _id: item.assetId,
+              uploaderId: owner,
+              purpose: "ARTICLE",
+              status: "READY",
+            },
+            { session, projection: { _id: 1 } },
+          );
+          const reference = await media.references.findOne(
+            { ...item, ownerType: "DRAFT", ownerId: id },
+            { session, projection: { _id: 1 } },
+          );
+          if (!asset || !reference)
+            throw new AccountError(
+              409,
+              "MEDIA_UNAVAILABLE",
+              "A saved image is unavailable. Return to the editor to update the draft.",
+            );
+        }
+        const author = await authCollections(db).users.findOne(
+          { _id: owner },
+          { session, projection: { displayName: 1 } },
+        );
+        const category = row.draft.categoryId
+          ? await taxonomy("categories").findOne(
+              { _id: row.draft.categoryId },
+              { session, projection: { name: 1 } },
+            )
+          : null;
+        const series = row.draft.seriesId
+          ? await taxonomy("series").findOne(
+              { _id: row.draft.seriesId },
+              { session, projection: { name: 1 } },
+            )
+          : null;
+        const { title, subtitle, excerpt, coverAssetId, coverAlt } = editable(
+          row.draft,
+        );
+        return {
+          id: id.toHexString(),
+          draftVersion: row.draftVersion,
+          title,
+          subtitle,
+          excerpt,
+          coverAssetId,
+          coverAlt,
+          author: author?.displayName ?? "Owner",
+          category: category?.name ?? null,
+          series: series?.name ?? null,
+          html: rendered.sanitizedHtml,
+          headings: rendered.headings,
+          readingMinutes: rendered.readingMinutes,
+        };
+      });
+    },
     async list(query: z.output<typeof articleQuery>) {
       const filter = {
         authorId: owner,
@@ -356,7 +454,16 @@ export function editorial(db: mongo.Db, client: mongo.MongoClient, owner: Id) {
       const content: ArticleContent = {
         ...draft,
         ...renderDocument(draft.editorJson),
-        coverAssetId: null,
+        coverAssetId: draft.coverAssetId
+          ? new mongo.ObjectId(draft.coverAssetId)
+          : null,
+        seo: {
+          title: draft.seo.title,
+          description: draft.seo.description,
+          socialAssetId: draft.seo.socialAssetId
+            ? new mongo.ObjectId(draft.seo.socialAssetId)
+            : null,
+        },
         categoryId: draft.categoryId
           ? new mongo.ObjectId(draft.categoryId)
           : null,
@@ -367,9 +474,24 @@ export function editorial(db: mongo.Db, client: mongo.MongoClient, owner: Id) {
         const current = await get(id, session);
         if (current.lifecycle !== "ACTIVE" || current.draftVersion !== expected)
           throw conflict();
+        if (draft.coverAssetId === undefined)
+          content.coverAssetId = current.draft.coverAssetId ?? null;
+        if (draft.coverAlt === undefined)
+          content.coverAlt = current.draft.coverAlt;
+        if (draft.seo.socialAssetId === undefined)
+          content.seo.socialAssetId = current.draft.seo.socialAssetId;
         if (fingerprint(content) === fingerprint(current.draft))
           return dto(current);
         await lockReferences(content, session, current.draft);
+        await mediaReferences(
+          db,
+          session,
+          "DRAFT",
+          id,
+          owner,
+          draftImages(content),
+          "ARTICLE",
+        );
         if (content.slug !== current.draft.slug) {
           const existing = await slugs.findOne(
             { slug: content.slug },
@@ -425,9 +547,19 @@ export function editorial(db: mongo.Db, client: mongo.MongoClient, owner: Id) {
         );
         if (!written.matchedCount) throw conflict();
         await lockReferences(row.draft, session, row.draft);
+        const revisionId = new mongo.ObjectId();
+        await mediaReferences(
+          db,
+          session,
+          "REVISION",
+          revisionId,
+          owner,
+          draftImages(row.draft),
+          "ARTICLE",
+        );
         await revisions.insertOne(
           {
-            _id: new mongo.ObjectId(),
+            _id: revisionId,
             articleId: id,
             revisionNo: row.nextRevisionNo,
             snapshot: row.draft,
@@ -460,6 +592,16 @@ export function editorial(db: mongo.Db, client: mongo.MongoClient, owner: Id) {
           await revisions.deleteMany(
             { _id: { $in: expired.map((version) => version._id) } },
             { session },
+          );
+        for (const revision of expired)
+          await mediaReferences(
+            db,
+            session,
+            "REVISION",
+            revision._id,
+            owner,
+            [],
+            "ARTICLE",
           );
         await audit("ARTICLE", id, "ARTICLE_CHECKPOINT_CREATED", session);
         return { revisionNo: row.nextRevisionNo, created: true };
@@ -498,8 +640,17 @@ export function editorial(db: mongo.Db, client: mongo.MongoClient, owner: Id) {
     ) {
       return transact(async (session) => {
         const storage = taxonomy(kind);
+        const { coverAssetId, ...fields } = input;
+        if (coverAssetId !== undefined && kind !== "series")
+          throw new AccountError(
+            422,
+            "VALIDATION_ERROR",
+            "Only a series can have a cover.",
+          );
+        const cover = coverAssetId ? new mongo.ObjectId(coverAssetId) : null;
         const values = {
-          ...input,
+          ...fields,
+          ...(coverAssetId !== undefined ? { coverAssetId: cover } : {}),
           nameNormalized: input.name
             .normalize("NFKC")
             .replace(/\s+/g, " ")
@@ -512,6 +663,16 @@ export function editorial(db: mongo.Db, client: mongo.MongoClient, owner: Id) {
             { session, returnDocument: "after" },
           );
           if (!updated) throw missing();
+          if (coverAssetId !== undefined)
+            await mediaReferences(
+              db,
+              session,
+              "SERIES",
+              id,
+              owner,
+              cover ? [{ assetId: cover, fieldKey: "cover" }] : [],
+              "ARTICLE",
+            );
           await audit("TAXONOMY", id, "TAXONOMY_UPDATED", session);
           return taxDto(updated);
         }
@@ -525,6 +686,16 @@ export function editorial(db: mongo.Db, client: mongo.MongoClient, owner: Id) {
           updatedAt: now,
         };
         await storage.insertOne(row, { session });
+        if (cover)
+          await mediaReferences(
+            db,
+            session,
+            "SERIES",
+            row._id,
+            owner,
+            [{ assetId: cover, fieldKey: "cover" }],
+            "ARTICLE",
+          );
         await audit("TAXONOMY", row._id, "TAXONOMY_CREATED", session);
         return taxDto(row);
       });
@@ -536,6 +707,16 @@ export function editorial(db: mongo.Db, client: mongo.MongoClient, owner: Id) {
           { session },
         );
         if (!removed.deletedCount) throw missing();
+        if (kind === "series")
+          await mediaReferences(
+            db,
+            session,
+            "SERIES",
+            id,
+            owner,
+            [],
+            "ARTICLE",
+          );
         const field = links.find(([name]) => name === kind)![1];
         const options = { session, projection: { _id: 1 } };
         const linked = await articles.findOne(

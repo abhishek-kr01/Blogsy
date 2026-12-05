@@ -10,6 +10,7 @@ import {
 import { Node, type JSONContent } from "@tiptap/core";
 import { EditorContent, useEditor, type Editor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
+import Link from "next/link";
 import { TableKit } from "@tiptap/extension-table";
 import type {
   DraftInput,
@@ -30,6 +31,8 @@ import {
   AuthRequestError,
 } from "@/lib/auth-request";
 import { MetadataFields } from "./draft-metadata";
+import { AssetImage } from "./asset-image";
+import { MediaPicker } from "./media-library";
 import "./draft-editor.css";
 
 const Callout = Node.create({
@@ -54,6 +57,7 @@ const extensions = [
   }),
   TableKit.configure({ table: { resizable: false } }),
   Callout,
+  AssetImage,
 ];
 
 function LinkControl({ editor }: { editor: Editor }) {
@@ -193,6 +197,16 @@ function Toolbar({ editor }: { editor: Editor }) {
         </Button>
       ))}
       <LinkControl editor={editor} />
+      <MediaPicker
+        label="Insert image"
+        onSelect={(attrs) =>
+          editor
+            .chain()
+            .focus()
+            .insertContent({ type: "assetImage", attrs })
+            .run()
+        }
+      />
       {editor.isActive("table") && (
         <Button
           size="compact"
@@ -452,12 +466,31 @@ function DraftWorkspace({ initial }: { initial: DraftRecord }) {
           (!dirty && !saving.current && !uncertain.current) ||
           window.confirm("Leave this editor with unsaved changes?"),
         actions: (
-          <Button
-            disabled={state === "saving" || state === "conflict"}
-            onClick={() => void save(true)}
-          >
-            Save draft
-          </Button>
+          <>
+            {!dirty && state === "saved" ? (
+              <Link
+                href={"/studio/articles/" + initial.id + "/preview"}
+                prefetch={false}
+                className="ds-control ds-label inline-flex items-center rounded-md border border-input px-4"
+              >
+                Preview saved draft
+              </Link>
+            ) : (
+              <Button
+                variant="outline"
+                disabled
+                title="Save or resolve draft changes before previewing"
+              >
+                Preview saved draft
+              </Button>
+            )}
+            <Button
+              disabled={state === "saving" || state === "conflict"}
+              onClick={() => void save(true)}
+            >
+              Save draft
+            </Button>
+          </>
         ),
         toolbar: editor ? <Toolbar editor={editor} /> : undefined,
         settings: (prefix) => (

@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/feedback";
 import { Field, Input, Textarea } from "@/components/ui/fields";
 import { PasswordInput } from "@/components/ui/password-input";
+import { ReaderAvatar } from "./reader-avatar";
 import {
   accountRequest,
   authError,
@@ -233,17 +234,7 @@ export function AccountSettings({
   return (
     <div className="grid gap-6">
       <Panel title="Account settings">
-        <span
-          aria-hidden="true"
-          className="grid size-12 place-items-center rounded-full bg-muted font-semibold"
-        >
-          {name
-            .split(/\s+/)
-            .slice(0, 2)
-            .map((part) => Array.from(part)[0])
-            .join("")
-            .toUpperCase()}
-        </span>
+        <ReaderAvatar name={name} initial={account.avatarAssetId} />
         <p className="ds-support wrap-anywhere">{account.email} · Verified</p>
         <SettingsForm
           label="Save profile"
@@ -275,8 +266,8 @@ export function AccountSettings({
           </Field>
         </SettingsForm>
         <p className="ds-support">
-          Avatar uploads, reading history, and notification and newsletter
-          preferences are unavailable here.
+          Reading history and notification and newsletter preferences are
+          unavailable here.
         </p>
       </Panel>
 

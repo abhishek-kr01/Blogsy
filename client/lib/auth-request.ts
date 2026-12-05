@@ -49,16 +49,17 @@ export async function accountRequest<T = { status: string }>(
       signal: AbortSignal.timeout(10_000),
     }),
   );
+  const multipart = body instanceof FormData;
   return result(
     await fetch("/api/v1" + path, {
       method,
       headers: {
-        "Content-Type": "application/json",
+        ...(multipart ? {} : { "Content-Type": "application/json" }),
         "X-CSRF-Token": csrf.token,
       },
-      body: JSON.stringify(body ?? {}),
+      body: multipart ? body : JSON.stringify(body ?? {}),
       cache: "no-store",
-      signal: AbortSignal.timeout(20_000),
+      signal: AbortSignal.timeout(multipart ? 90_000 : 20_000),
     }),
   );
 }

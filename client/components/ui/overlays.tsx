@@ -11,6 +11,7 @@ export function Dialog({
   description,
   children,
   variant = "dialog",
+  lazy = false,
   confirm,
 }: {
   trigger: string;
@@ -19,11 +20,13 @@ export function Dialog({
   description: string;
   children?: ReactNode;
   variant?: "dialog" | "alertdialog" | "sheet" | "drawer";
+  lazy?: boolean;
   confirm?: { label: string; destructive?: boolean; onConfirm?: () => void };
 }) {
   const id = useId();
   const dialog = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
+  const [opened, setOpened] = useState(false);
 
   useEffect(() => {
     if (variant !== "drawer" && variant !== "sheet") return;
@@ -43,7 +46,10 @@ export function Dialog({
         size={triggerIcon ? "icon" : undefined}
         aria-label={triggerIcon ? trigger : undefined}
         aria-haspopup="dialog"
-        onClick={() => dialog.current?.showModal()}
+        onClick={() => {
+          setOpened(true);
+          dialog.current?.showModal();
+        }}
       >
         {triggerIcon ?? trigger}
       </Button>
@@ -57,7 +63,10 @@ export function Dialog({
           variant === "sheet" && "ds-sheet",
           variant === "drawer" && "ds-drawer",
         )}
-        onClose={() => opener.current?.focus({ preventScroll: true })}
+        onClose={() => {
+          setOpened(false);
+          opener.current?.focus({ preventScroll: true });
+        }}
       >
         <div className="grid gap-5 p-5 sm:p-6">
           <div className="flex items-start justify-between gap-3">
@@ -80,7 +89,7 @@ export function Dialog({
               </IconButton>
             )}
           </div>
-          {children}
+          {(!lazy || opened) && children}
           {confirm && (
             <div className="grid gap-2 sm:flex sm:flex-wrap sm:justify-end">
               <Button

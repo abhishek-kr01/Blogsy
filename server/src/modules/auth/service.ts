@@ -60,6 +60,9 @@ export function account(user: User): ReaderAccount {
     assurance: "VERIFIED_READER",
     notificationPreferences: { replies: user.notificationPreferences.replies },
     ...(user.bio !== undefined ? { bio: user.bio } : {}),
+    ...(user.avatarAssetId
+      ? { avatarAssetId: user.avatarAssetId.toHexString() }
+      : {}),
   };
 }
 

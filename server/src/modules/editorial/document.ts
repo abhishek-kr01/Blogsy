@@ -31,6 +31,7 @@ const blocks = [
   "table",
   "callout",
   "horizontalRule",
+  "assetImage",
 ];
 const inline = ["text", "hardBreak"];
 const markTags: Record<string, string> = {
@@ -72,8 +73,9 @@ function href(value: unknown) {
   return value;
 }
 
-export function renderDocument(input: unknown) {
+export function renderDocument(input: unknown, privatePreview = false) {
   const headings: { id: string; text: string; level: number }[] = [];
+  const imageIds: string[] = [];
   const anchors = new Set<string>();
   let nodes = 0;
   let textLength = 0;
@@ -144,6 +146,37 @@ export function renderDocument(input: unknown) {
     let tag = type;
     let options = "";
     switch (type) {
+      case "assetImage": {
+        only(attrs, ["assetId", "alt", "caption"]);
+        const { assetId, alt, caption } = attrs;
+        if (
+          items.length ||
+          typeof assetId !== "string" ||
+          !/^[a-f0-9]{24}$/.test(assetId) ||
+          typeof alt !== "string" ||
+          alt.length > 300 ||
+          typeof caption !== "string" ||
+          caption.length > 600 ||
+          imageIds.length >= 40
+        )
+          return fail();
+        imageIds.push(assetId);
+        // Neutral stored render artifacts carry asset IDs. Only authorized preview emits private URLs.
+        const src = privatePreview
+          ? ' src="/api/v1/admin/media/' + assetId + '/private"'
+          : "";
+        const html =
+          '<figure class="article-image"><img' +
+          src +
+          ' data-asset-id="' +
+          assetId +
+          '" alt="' +
+          escape(alt) +
+          '" loading="lazy" decoding="async">' +
+          (caption ? "<figcaption>" + escape(caption) + "</figcaption>" : "") +
+          "</figure>";
+        return { html, plain: caption };
+      }
       case "horizontalRule":
         only(attrs, []);
         if (items.length) return fail();
@@ -290,6 +323,7 @@ export function renderDocument(input: unknown) {
     sanitizedHtml: rendered.html,
     plainText,
     headings,
+    imageIds,
     readingMinutes: Math.ceil(words / 220),
   };
 }

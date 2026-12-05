@@ -64,4 +64,5 @@ export type ReaderAccount = {
   assurance: "VERIFIED_READER";
   notificationPreferences: { replies: boolean };
   bio?: string;
+  avatarAssetId?: string;
 };

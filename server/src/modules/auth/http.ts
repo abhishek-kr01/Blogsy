@@ -36,6 +36,13 @@ import { createGoogleProvider, googleService } from "./google.ts";
 import type { GoogleProvider } from "./google.ts";
 import { editorial } from "../editorial/service.ts";
 import {
+  mediaCapacity,
+  mediaService,
+  type MediaRuntime,
+} from "../media/service.ts";
+import { imageUpload } from "../media/multipart.ts";
+import { limits } from "../media/storage.ts";
+import {
   articleQuery,
   draftInput,
   draftVersion,
@@ -107,6 +114,7 @@ export async function limitRequests(
 
 type Context = { db: mongo.Db; client: mongo.MongoClient };
 type AuthHttp = {
+  media?: MediaRuntime;
   database: () => Promise<Context | undefined>;
   origin: string;
   secure: boolean;
@@ -115,6 +123,7 @@ type AuthHttp = {
 };
 
 export function authRouter({
+  media = { timeout: 5000, concurrency: 1 },
   database,
   origin,
   secure,
@@ -122,6 +131,7 @@ export function authRouter({
   googleProvider,
 }: AuthHttp) {
   const router = express.Router();
+  const withMediaCapacity = mediaCapacity(media);
   const sessionName = secure ? "__Host-blogsy_session" : "blogsy_session_local";
   const csrfName = secure ? "__Host-blogsy_csrf" : "blogsy_csrf_local";
   const googleName = secure ? "__Host-blogsy_oidc" : "blogsy_oidc_local";
@@ -202,6 +212,7 @@ export function authRouter({
     response.set({
       "Cache-Control": "private, no-store",
       "Referrer-Policy": "no-referrer",
+      "X-Robots-Tag": "noindex, nofollow",
     });
     next();
   };
@@ -251,7 +262,7 @@ export function authRouter({
       response: Response,
     ) => Promise<unknown>,
     method: "post" | "patch" | "delete" = "post",
-    draftBody = false,
+    body: boolean | "multipart" = false,
   ) {
     router[method](
       path.startsWith("/") ? path : "/auth/" + path,
@@ -264,12 +275,18 @@ export function authRouter({
             "CSRF_INVALID",
             "Request could not be verified.",
           );
-        if (!request.is("application/json"))
+        if (
+          !request.is(
+            body === "multipart" ? "multipart/form-data" : "application/json",
+          )
+        )
           return sendError(
             response,
             415,
             "UNSUPPORTED_MEDIA_TYPE",
-            "Use application/json.",
+            body === "multipart"
+              ? "Use a multipart image upload."
+              : "Use application/json.",
           );
         const context = await database();
         if (!context) return unavailable(response);
@@ -285,12 +302,18 @@ export function authRouter({
             "Request could not be verified.",
           );
         response.locals.authContext = context;
-        if (draftBody) await owner(context, request);
+        if (body === true) await owner(context, request);
         next();
       },
-      draftBody ? parseDraft : parse,
+      body === "multipart"
+        ? (_request, _response, next) => next()
+        : body
+          ? parseDraft
+          : parse,
       async (request, response) => {
-        const parsed = schema.safeParse(request.body);
+        const parsed = schema.safeParse(
+          body === "multipart" ? {} : request.body,
+        );
         if (!parsed.success)
           return sendError(
             response,
@@ -573,11 +596,169 @@ export function authRouter({
       );
     return result.data;
   }
+  const mediaQuery = paging.extend({
+    purpose: z.enum(["ARTICLE", "BRAND"]).optional(),
+    status: z
+      .enum(["PROCESSING", "READY", "FAILED", "DELETING", "DELETED"])
+      .optional(),
+  });
+  function mediaFor(
+    context: Context,
+    actor: Awaited<ReturnType<typeof owner>>,
+  ) {
+    return mediaService(context.db, context.client, actor, media);
+  }
+  router.get("/admin/media", noStore, async (request, response) => {
+    const context = await database();
+    if (!context) return unavailable(response);
+    return success(
+      response,
+      await mediaFor(context, await owner(context, request)).list(
+        query(mediaQuery, request),
+      ),
+    );
+  });
+  async function uploadMedia(
+    context: Context,
+    request: Request,
+    response: Response,
+    avatar: boolean,
+  ) {
+    const actor = await (avatar
+      ? reader(context, request)
+      : owner(context, request));
+    if (
+      await limited(
+        context,
+        request,
+        response,
+        avatar ? "avatar-upload" : "studio-upload",
+        30,
+        15,
+        actor.user._id.toHexString(),
+        avatar ? 8 : 25,
+      )
+    )
+      return;
+    const purpose = avatar
+      ? "AVATAR"
+      : query(
+          z.object({
+            purpose: z.enum(["ARTICLE", "BRAND"]).default("ARTICLE"),
+          }),
+          request,
+        ).purpose;
+    const item = await withMediaCapacity(async () =>
+      mediaFor(context, actor).upload(
+        await imageUpload(request, limits[purpose], media.shutdown),
+        purpose,
+      ),
+    );
+    return success(response, item, 201);
+  }
+  mutation(
+    "/admin/media",
+    empty,
+    (_input, context, request, response) =>
+      uploadMedia(context, request, response, false),
+    "post",
+    "multipart",
+  );
+  mutation(
+    "/me/avatar",
+    empty,
+    (_input, context, request, response) =>
+      uploadMedia(context, request, response, true),
+    "post",
+    "multipart",
+  );
+  mutation(
+    "/admin/media/:id",
+    z
+      .object({
+        defaultAlt: z.string().trim().max(300),
+        caption: z.string().trim().max(600),
+      })
+      .strict(),
+    async (input, context, request, response) =>
+      success(
+        response,
+        await mediaFor(context, await owner(context, request)).metadata(
+          editorialId(request),
+          input,
+        ),
+      ),
+    "patch",
+  );
+  mutation(
+    "/admin/media/:id",
+    empty,
+    async (_input, context, request, response) => {
+      await mediaFor(context, await owner(context, request)).remove(
+        editorialId(request),
+      );
+      return success(response, { status: "DELETING" }, 202);
+    },
+    "delete",
+  );
+  mutation(
+    "/me/avatar",
+    empty,
+    async (_input, context, request, response) => {
+      await mediaFor(context, await reader(context, request)).removeAvatar();
+      return response.status(204).end();
+    },
+    "delete",
+  );
+  async function serveImage(
+    request: Request,
+    response: Response,
+    avatar: boolean,
+  ) {
+    const context = await database();
+    if (!context) return unavailable(response);
+    const actor = await (avatar
+      ? reader(context, request)
+      : owner(context, request));
+    const variant = avatar
+      ? "avatar"
+      : query(
+          z.object({
+            variant: z
+              .string()
+              .regex(/^(?:default|[0-9]{1,4})$/)
+              .default("default"),
+          }),
+          request,
+        ).variant;
+    const bytes = await mediaFor(context, actor).bytes(
+      editorialId(request),
+      variant,
+      avatar,
+    );
+    return response
+      .set({
+        "Content-Type": "image/webp",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
+        "Cross-Origin-Resource-Policy": "same-origin",
+        "X-Robots-Tag": "noindex, nofollow",
+      })
+      .send(bytes);
+  }
+  router.get("/admin/media/:id/private", noStore, (request, response) =>
+    serveImage(request, response, false),
+  );
+  router.get("/me/avatar/:id", noStore, (request, response) =>
+    serveImage(request, response, true),
+  );
   editorialGet("/admin/articles", (articles, request) =>
     articles.list(query(articleQuery, request)),
   );
   editorialGet("/admin/articles/:id", (articles, request) =>
     articles.get(editorialId(request)),
+  );
+  editorialGet("/admin/articles/:id/preview", (articles, request) =>
+    articles.preview(editorialId(request)),
   );
   mutation(
     "/admin/articles",

@@ -13,6 +13,7 @@ import { Field, Input, Textarea } from "@/components/ui/fields";
 import { Alert, Status } from "@/components/ui/feedback";
 import { Dialog } from "@/components/ui/overlays";
 import { accountRequest, authError } from "@/lib/auth-request";
+import { MediaPicker } from "./media-library";
 
 const terms = {
   categories: ["Categories", "category"],
@@ -142,6 +143,17 @@ export function TaxonomyManagement({ kind }: { kind: TaxonomyKind }) {
       </header>
       {message && <Alert tone="success" title={message} announce />}
       {writeError && <Alert tone="error" title={writeError} announce />}
+      {editing && kind === "series" && (
+        <MediaPicker
+          label="Choose series cover"
+          fields="none"
+          current={editing.coverAssetId}
+          onSelect={(choice) =>
+            setEditing({ ...editing, coverAssetId: choice.assetId })
+          }
+          onRemove={() => setEditing({ ...editing, coverAssetId: null })}
+        />
+      )}
       {editing && (
         <form
           method="post"

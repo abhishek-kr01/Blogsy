@@ -2,17 +2,44 @@ import { createServer } from "node:http";
 import type { Duplex } from "node:stream";
 import { fileURLToPath } from "node:url";
 import pino from "pino";
-import { createApp } from "./app.ts";
-import { createDatabase } from "./config/database.ts";
 import { loadEnv } from "./config/env.ts";
-import { authRouter } from "./modules/auth/http.ts";
-import { startAuthMail } from "./modules/auth/mail.ts";
-import { loadAuthSettings } from "./modules/auth/settings.ts";
-import { migrateAuth } from "./modules/auth/store.ts";
-import { migrateEditorial } from "./modules/editorial/store.ts";
 
 const dev = process.argv.includes("--dev");
 const env = loadEnv(process.env, dev);
+// Reject invalid bootstrap configuration before loading native and provider modules.
+const [
+  { createApp },
+  { createDatabase },
+  { authRouter },
+  { startAuthMail },
+  { loadAuthSettings },
+  { migrateAuth },
+  { migrateEditorial },
+  { migrateMedia },
+  { mediaSettings },
+] = await Promise.all([
+  import("./app.ts"),
+  import("./config/database.ts"),
+  import("./modules/auth/http.ts"),
+  import("./modules/auth/mail.ts"),
+  import("./modules/auth/settings.ts"),
+  import("./modules/auth/store.ts"),
+  import("./modules/editorial/store.ts"),
+  import("./modules/media/store.ts"),
+  import("./modules/media/storage.ts"),
+]);
+const media = mediaSettings(process.env);
+if (
+  env.appEnv === "test" &&
+  process.env.BLOGSY_TEST_MEDIA === "1" &&
+  env.mongoUri &&
+  /^mongodb:\/\/(127\.0\.0\.1|localhost):\d+\/blogsy_v2_test\?replicaSet=[\w-]+$/.test(
+    env.mongoUri,
+  )
+) {
+  const { testStorage } = await import("./modules/media/test-storage.ts");
+  media.storage ??= testStorage();
+}
 const authSettings = loadAuthSettings(
   process.env,
   env.appEnv === "prod",
@@ -37,6 +64,7 @@ async function authDatabase() {
       throw new Error("Authentication requires transaction-capable MongoDB");
     await migrateAuth(connected.db);
     await migrateEditorial(connected.db);
+    await migrateMedia(connected.db);
     authReady = true;
     return true;
   })().catch(() => {
@@ -79,6 +107,7 @@ async function shutdown(signal: string) {
 
   try {
     const mailDrained = stopMail?.();
+    media.stop();
     const drained = new Promise<void>((resolve, reject) => {
       httpServer.close((error) => {
         if (
@@ -96,6 +125,7 @@ async function shutdown(signal: string) {
 
     await drained;
     await mailDrained;
+    media.close();
     const cleanup = await Promise.allSettled([
       frontend.close(),
       database.close(),
@@ -131,6 +161,7 @@ try {
       origin: env.origin,
       secure: env.appEnv === "prod",
       settings: authSettings,
+      media,
     }),
     render: (request, response) => handle(request, response),
   });
@@ -161,6 +192,7 @@ try {
       env.origin,
       env.appEnv === "prod",
       logger,
+      media,
     );
   if (env.mongoUri && !(await database.isReady()) && !draining) {
     logger.warn("MongoDB is unavailable; readiness remains false");

@@ -46,3 +46,20 @@
   color: var(--primary);
   text-decoration: underline;
 }
+
+.draft-prose .article-image {
+  display: grid;
+  gap: 0.5rem;
+  margin-block: 1.5em;
+}
+
+.draft-prose .article-image img {
+  max-inline-size: 100%;
+  block-size: auto;
+  border-radius: var(--radius);
+}
+
+.draft-prose figcaption {
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}

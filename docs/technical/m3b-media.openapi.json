@@ -1,0 +1,310 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Blogsy V2 private media and saved draft preview",
+    "version": "M3B"
+  },
+  "servers": [{ "url": "/api/v1" }],
+  "paths": {
+    "/admin/media": {
+      "get": {
+        "summary": "List an MFA-authorized owner's media",
+        "security": [{ "Session": [] }],
+        "parameters": [
+          { "name": "q", "in": "query", "schema": { "type": "string" } },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 1000 }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 100 }
+          },
+          {
+            "name": "purpose",
+            "in": "query",
+            "schema": { "enum": ["ARTICLE", "BRAND"] }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "enum": ["PROCESSING", "READY", "FAILED", "DELETING", "DELETED"]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Blogsy success envelope with private no-store behavior."
+          },
+          "default": {
+            "description": "Blogsy error envelope. Typical errors include 401, 403, 404, 409, 413, 422, 429 and 503."
+          }
+        }
+      },
+      "post": {
+        "summary": "Upload one owner image, at most 10 MiB",
+        "security": [{ "Session": [] }],
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": { "type": "string" }
+          },
+          {
+            "name": "purpose",
+            "in": "query",
+            "schema": { "enum": ["ARTICLE", "BRAND"] }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["file"],
+                "properties": {
+                  "file": { "type": "string", "format": "binary" }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Blogsy success envelope with private no-store behavior."
+          },
+          "default": {
+            "description": "Blogsy error envelope. Typical errors include 401, 403, 404, 409, 413, 422, 429 and 503."
+          }
+        }
+      }
+    },
+    "/admin/media/{id}": {
+      "patch": {
+        "summary": "Update default alt text and caption",
+        "security": [{ "Session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[a-f0-9]{24}$" }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["defaultAlt", "caption"],
+                "properties": {
+                  "defaultAlt": { "type": "string", "maxLength": 300 },
+                  "caption": { "type": "string", "maxLength": 600 }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Blogsy success envelope with private no-store behavior."
+          },
+          "default": {
+            "description": "Blogsy error envelope. Typical errors include 401, 403, 404, 409, 413, 422, 429 and 503."
+          }
+        }
+      },
+      "delete": {
+        "summary": "Schedule cleanup of an unreferenced image",
+        "security": [{ "Session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[a-f0-9]{24}$" }
+          },
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "type": "object", "additionalProperties": false }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "Blogsy success envelope with private no-store behavior."
+          },
+          "default": {
+            "description": "Blogsy error envelope. Typical errors include 401, 403, 404, 409, 413, 422, 429 and 503."
+          }
+        }
+      }
+    },
+    "/admin/media/{id}/private": {
+      "get": {
+        "summary": "Read the selected private derivative with full MFA",
+        "security": [{ "Session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[a-f0-9]{24}$" }
+          },
+          {
+            "name": "variant",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^(?:default|[0-9]{1,4})$"
+            }
+          }
+        ],
+        "responses": {
+          "200": { "description": "Private WebP bytes." },
+          "default": {
+            "description": "Blogsy error envelope. Typical errors include 401, 403, 404, 409, 413, 422, 429 and 503."
+          }
+        }
+      }
+    },
+    "/me/avatar": {
+      "post": {
+        "summary": "Replace the verified reader's avatar with one image, at most 2 MiB",
+        "security": [{ "Session": [] }],
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "required": ["file"],
+                "properties": {
+                  "file": { "type": "string", "format": "binary" }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Blogsy success envelope with private no-store behavior."
+          },
+          "default": {
+            "description": "Blogsy error envelope. Typical errors include 401, 403, 404, 409, 413, 422, 429 and 503."
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remove the active avatar",
+        "security": [{ "Session": [] }],
+        "parameters": [
+          {
+            "name": "X-CSRF-Token",
+            "in": "header",
+            "required": true,
+            "schema": { "type": "string" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": { "type": "object", "additionalProperties": false }
+            }
+          }
+        },
+        "responses": {
+          "204": { "description": "No response body." },
+          "default": {
+            "description": "Blogsy error envelope. Typical errors include 401, 403, 404, 409, 413, 422, 429 and 503."
+          }
+        }
+      }
+    },
+    "/me/avatar/{id}": {
+      "get": {
+        "summary": "Retrieve the verified reader's current avatar",
+        "security": [{ "Session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[a-f0-9]{24}$" }
+          }
+        ],
+        "responses": {
+          "200": { "description": "Private WebP bytes." },
+          "default": {
+            "description": "Blogsy error envelope. Typical errors include 401, 403, 404, 409, 413, 422, 429 and 503."
+          }
+        }
+      }
+    },
+    "/admin/articles/{id}/preview": {
+      "get": {
+        "summary": "Return the saved private draft presentation with full MFA",
+        "security": [{ "Session": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[a-f0-9]{24}$" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Blogsy success envelope with private no-store behavior."
+          },
+          "default": {
+            "description": "Blogsy error envelope. Typical errors include 401, 403, 404, 409, 413, 422, 429 and 503."
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "Session": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-blogsy_session",
+        "description": "Studio endpoints require full ADMIN MFA. Avatar endpoints require a verified active READER. Local cookies use the existing test/development name."
+      }
+    }
+  }
+}

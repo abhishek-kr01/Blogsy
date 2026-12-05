@@ -12,6 +12,7 @@ export const taxonomyInput = z
     slug: slugInput,
     description: z.string().trim().max(600).default(""),
     active: z.boolean().default(true),
+    coverAssetId: objectId.nullable().optional(),
   })
   .strict();
 export const draftInput = z
@@ -28,8 +29,14 @@ export const draftInput = z
       .max(20)
       .refine((ids) => ids.length === new Set(ids).size),
     seriesId: objectId.nullable(),
+    coverAssetId: objectId.nullable().optional(),
+    coverAlt: z.string().max(300).optional(),
     seo: z
-      .object({ title: z.string().max(120), description: z.string().max(320) })
+      .object({
+        title: z.string().max(120),
+        description: z.string().max(320),
+        socialAssetId: objectId.nullable().optional(),
+      })
       .strict(),
     commentsEnabled: z.boolean(),
     featured: z.boolean(),

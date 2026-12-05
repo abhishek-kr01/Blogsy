@@ -18,7 +18,7 @@ export async function hasStudioChallenge() {
   });
 }
 
-export const currentOwner = cache(async (): Promise<Owner | null> => {
+export async function ownerQuery<T>(path: string): Promise<T | null> {
   const name =
     process.env.APP_ENV === "prod"
       ? "__Host-blogsy_session"
@@ -35,7 +35,7 @@ export const currentOwner = cache(async (): Promise<Owner | null> => {
     return null;
   try {
     const response = await fetch(
-      "http://127.0.0.1:" + port + "/api/v1/admin/me",
+      "http://127.0.0.1:" + port + "/api/v1/admin/" + path,
       {
         headers: { Cookie: name + "=" + raw },
         cache: "no-store",
@@ -44,9 +44,11 @@ export const currentOwner = cache(async (): Promise<Owner | null> => {
       },
     );
     if (!response.ok) return null;
-    const body = (await response.json()) as ApiResponse<Owner>;
+    const body = (await response.json()) as ApiResponse<T>;
     return body.success ? body.data : null;
   } catch {
     return null;
   }
-});
+}
+
+export const currentOwner = cache(() => ownerQuery<Owner>("me"));

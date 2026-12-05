@@ -7,6 +7,9 @@ import type { AuthSettings } from "./settings.ts";
 import { authCollections } from "./store.ts";
 import { createAuthService } from "./service.ts";
 import type { MailJob } from "./store.ts";
+import { cleanupMedia } from "../media/jobs.ts";
+import { detachReaderMedia } from "../media/store.ts";
+import type { MediaRuntime } from "../media/service.ts";
 
 type Message = {
   to: string;
@@ -216,6 +219,7 @@ export async function processAuthMail(
   origin: string,
   transport: MailTransport,
   client?: mongo.MongoClient,
+  media?: MediaRuntime,
 ) {
   const {
     jobs,
@@ -229,6 +233,7 @@ export async function processAuthMail(
   const jobTypes: MailJob["type"][] = client
     ? ["MAIL_AUTH", "ACCOUNT_DELETE"]
     : ["MAIL_AUTH"];
+  if (client && media?.storage) jobTypes.push("MEDIA_CLEANUP");
   const now = new Date();
   const expired = {
     $or: [
@@ -286,7 +291,12 @@ export async function processAuthMail(
   if (client) {
     await jobs.updateMany(
       {
-        type: "ACCOUNT_DELETE",
+        type: {
+          $in: [
+            "ACCOUNT_DELETE",
+            ...(media?.storage ? (["MEDIA_CLEANUP"] as const) : []),
+          ],
+        },
         $and: [
           expired,
           {
@@ -297,15 +307,23 @@ export async function processAuthMail(
           },
         ],
       },
-      {
-        $set: {
-          state: "NEEDS_REVIEW",
-          lastError: "ACCOUNT_CLEANUP_EXHAUSTED",
-          completedAt: now,
-          updatedAt: now,
+      [
+        {
+          $set: {
+            state: "NEEDS_REVIEW",
+            lastError: {
+              $cond: [
+                { $eq: ["$type", "ACCOUNT_DELETE"] },
+                "ACCOUNT_CLEANUP_EXHAUSTED",
+                "MEDIA_CLEANUP_EXHAUSTED",
+              ],
+            },
+            completedAt: now,
+            updatedAt: now,
+          },
         },
-        $unset: { ...purge, expiresAt: "" },
-      },
+        { $unset: [...Object.keys(purge), "expiresAt"] },
+      ],
     );
   }
 
@@ -339,6 +357,10 @@ export async function processAuthMail(
   if (!job) return false;
 
   const fence = { _id: job._id, state: "RUNNING" as const, claimToken };
+  if (job.type === "MEDIA_CLEANUP" && client && media?.storage) {
+    await cleanupMedia(db, client, job, media);
+    return true;
+  }
   if (job.type === "ACCOUNT_DELETE" && client && job.deletionUserId) {
     const userId = job.deletionUserId;
     try {
@@ -358,6 +380,7 @@ export async function processAuthMail(
             { session },
           );
           if (!user) return;
+          await detachReaderMedia(db, session, userId);
           for (const id of job.deletionGuardIds ?? []) {
             await oidcDeletionGuards.updateOne(
               { _id: id },
@@ -505,6 +528,7 @@ export function startAuthMail(
   origin: string,
   production: boolean,
   logger: Logger,
+  media?: MediaRuntime,
 ) {
   const transport = createMailTransport(settings, production);
   let pending: Promise<void> | undefined;
@@ -512,7 +536,14 @@ export function startAuthMail(
     pending ??= (async () => {
       const db = await getDatabase();
       if (db)
-        await processAuthMail(db.db, settings, origin, transport, db.client);
+        await processAuthMail(
+          db.db,
+          settings,
+          origin,
+          transport,
+          db.client,
+          media,
+        );
     })()
       .catch(() => logger.warn("Authentication email processing deferred"))
       .finally(() => {

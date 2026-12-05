@@ -67,3 +67,7 @@ Release readiness still requires live Atlas, Google sign-in and recent proof, Re
 ## M3A editorial foundation
 
 **M3A is complete on `dev`.** The reviewed foundation adds private Tiptap drafts, autosave and checkpoints, draft slug reservations, and taxonomy management behind Studio MFA. Final review corrected checkpoint retries and formatted soft-break handling. All 120 local tests and the hosted Foundation CI gates passed. The [implementation record](technical/M3A_IMPLEMENTATION.md) covers verification and deferred work. M3B media and private previews and M3C publishing remain planned. [Implementation commit](https://github.com/abhishek-kr01/Blogsy/commit/086ddfd7d9d1e770018d8b6f08f57cde136e3c13) · [Hosted Foundation CI](https://github.com/abhishek-kr01/Blogsy/actions/runs/47506095537)
+
+## M3B private media and article preview
+
+M3B passed final security review and local verification, including 134 tests and a production-mode smoke run. Hosted Foundation CI is the remaining milestone gate. The [implementation record](technical/M3B_IMPLEMENTATION.md) covers private uploads and delivery, reader avatars, Studio media, saved-draft previews and the outstanding live R2 check. Publication, article-media promotion and public discovery remain M3C work.

@@ -5,6 +5,8 @@ import { slugify } from "@blogsy/shared";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/fields";
 import { Alert } from "@/components/ui/feedback";
+import Image from "next/image";
+import { MediaPicker, privateImage } from "./media-library";
 
 export function MetadataFields({
   prefix,
@@ -173,9 +175,64 @@ export function MetadataFields({
         />
         Mark as featured
       </label>
-      <p className="ds-support">
-        Media selection will be available in a later milestone.
-      </p>
+      <fieldset className="grid gap-2">
+        <legend className="ds-label">Cover image</legend>
+        {draft.coverAssetId && (
+          <Image
+            unoptimized
+            src={privateImage(draft.coverAssetId)}
+            width={320}
+            height={160}
+            alt={draft.coverAlt ?? ""}
+            className="h-auto w-full rounded-md object-contain"
+          />
+        )}
+        <MediaPicker
+          label="Choose cover image"
+          fields="none"
+          current={draft.coverAssetId}
+          onSelect={(choice) => {
+            edit("coverAssetId", choice.assetId);
+            edit("coverAlt", choice.alt);
+          }}
+          onRemove={() => {
+            edit("coverAssetId", null);
+            edit("coverAlt", "");
+          }}
+        />
+        {draft.coverAssetId && (
+          <label className="ds-label grid gap-2">
+            Cover alt text
+            <Input
+              value={draft.coverAlt ?? ""}
+              maxLength={300}
+              onChange={(e) => edit("coverAlt", e.target.value)}
+            />
+          </label>
+        )}
+      </fieldset>
+      <fieldset className="grid gap-2">
+        <legend className="ds-label">SEO social image</legend>
+        {draft.seo.socialAssetId && (
+          <Image
+            unoptimized
+            src={privateImage(draft.seo.socialAssetId)}
+            width={320}
+            height={160}
+            alt=""
+            className="h-auto w-full rounded-md object-contain"
+          />
+        )}
+        <MediaPicker
+          label="Choose SEO social image"
+          fields="none"
+          current={draft.seo.socialAssetId}
+          onSelect={(choice) =>
+            edit("seo", { ...draft.seo, socialAssetId: choice.assetId })
+          }
+          onRemove={() => edit("seo", { ...draft.seo, socialAssetId: null })}
+        />
+      </fieldset>
     </div>
   );
 }

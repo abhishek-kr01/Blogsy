@@ -1,4 +1,16 @@
 import { notFound } from "next/navigation";
+import {
+  PrivatePreview,
+  type PreviewDraft,
+} from "@/components/editorial/private-preview";
+import { currentOwner, ownerQuery } from "@/lib/current-owner";
+import { PreviewShell } from "@/components/shell/preview-shell";
+import { Alert } from "@/components/ui/feedback";
+
+export const metadata = {
+  title: "Private article preview",
+  robots: { index: false, follow: false },
+};
 
 export default async function PreviewArticle({
   params,
@@ -10,13 +22,18 @@ export default async function PreviewArticle({
   ) {
     const { id } = await params;
     if (id !== "layout-example") notFound();
-    const { PreviewShell } = await import("@/components/shell/preview-shell");
     const { articles } = await import("@/components/experience/articles");
     const { EditorialProse } = await import("@/components/editorial/reading");
     const live = (await searchParams).version === "live";
     const article = articles[0];
     return (
-      <PreviewShell live={live}>
+      <PreviewShell
+        editorHref="/studio/articles/layout-example/edit"
+        versionLabel={
+          live ? "Illustrative published version" : "Illustrative draft"
+        }
+        tone={live ? "success" : "warning"}
+      >
         <div className="grid gap-4">
           <h1 className="ds-article-title">Article preview</h1>
           <EditorialProse>
@@ -43,5 +60,24 @@ export default async function PreviewArticle({
       </PreviewShell>
     );
   }
-  notFound();
+  const { id } = await params;
+  if (!/^[a-f0-9]{24}$/.test(id) || !(await currentOwner())) notFound();
+  const preview = await ownerQuery<PreviewDraft>("articles/" + id + "/preview");
+  if (!preview) {
+    const draft = await ownerQuery<{ draftVersion: number }>("articles/" + id);
+    if (!draft) notFound();
+    return (
+      <PreviewShell
+        editorHref={"/studio/articles/" + id + "/edit"}
+        versionLabel={"Saved draft · Version " + draft.draftVersion}
+      >
+        <Alert
+          tone="error"
+          title="Preview unavailable"
+          children="A saved image or draft could not be loaded. Return to the editor to review it."
+        />
+      </PreviewShell>
+    );
+  }
+  return <PrivatePreview draft={preview} />;
 }

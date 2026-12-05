@@ -6,6 +6,7 @@ export type User = {
   emailNormalized: string;
   displayName: string;
   bio?: string;
+  avatarAssetId?: mongo.ObjectId;
   passwordHash?: string;
   role: "READER" | "ADMIN";
   status: "ACTIVE" | "SUSPENDED" | "DELETING";
@@ -69,7 +70,8 @@ export type AuthToken = {
 };
 
 export type MailJob = {
-  type: "MAIL_AUTH" | "ACCOUNT_DELETE";
+  type: "MAIL_AUTH" | "ACCOUNT_DELETE" | "MEDIA_CLEANUP";
+  assetId?: mongo.ObjectId;
   businessKey: string;
   payload?: {
     userId: mongo.ObjectId;

@@ -75,6 +75,7 @@ export default defineConfig({
               AUTH_TOKEN_ENCRYPTION_KEY: randomBytes(32).toString("hex"),
               AUTH_RATE_LIMIT_KEY: randomBytes(32).toString("hex"),
               AUTH_TOTP_ENCRYPTION_KEY: randomBytes(32).toString("hex"),
+              BLOGSY_TEST_MEDIA: "1",
               AUTH_MAIL_TRANSPORT: "local",
               LOG_LEVEL: "warn",
             },

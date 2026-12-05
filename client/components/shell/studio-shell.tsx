@@ -61,9 +61,11 @@ function StudioNavigation({
         const href =
           owner && label === "Settings"
             ? "/studio/settings/security"
-            : owner && label === "Organization"
-              ? "/studio/content/categories"
-              : destination;
+            : owner && label === "Media"
+              ? "/studio/media"
+              : owner && label === "Organization"
+                ? "/studio/content/categories"
+                : destination;
         const content = (
           <>
             <Icon aria-hidden="true" className="size-4 shrink-0" />
@@ -127,7 +129,9 @@ export function StudioShell({
       ? [{ label: "Studio", href: "/studio" }, { label: "Organization" }]
       : path.startsWith("/studio/settings")
         ? [{ label: "Studio", href: "/studio" }, { label: "Security" }]
-        : [{ label: "Overview" }];
+        : path === "/studio/media"
+          ? [{ label: "Studio", href: "/studio" }, { label: "Media" }]
+          : [{ label: "Overview" }];
 
   return (
     <div className="flex min-h-dvh">
