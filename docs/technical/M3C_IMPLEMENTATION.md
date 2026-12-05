@@ -1,6 +1,6 @@
 # M3C publication and public reading
 
-M3C started from `52bc97a956cae65ef5e1ad66a1f131dc09774e45` on `dev`. The final review found no material blockers. M3 closure is pending hosted Foundation CI.
+M3C started from `52bc97a956cae65ef5e1ad66a1f131dc09774e45` on `dev`. The final review found no material blockers. The reviewed implementation is in [`c2a72f7`](https://github.com/abhishek-kr01/Blogsy/commit/c2a72f711bae4f1f161ca4be7cd1504ff0a2a082).
 
 ## Publication and withdrawal
 
@@ -33,3 +33,9 @@ Live isolated R2, Render memory and outbound bandwidth, representative staging l
 The review traced publish, live update and withdrawal through the transaction and the public read path. It checked the committed live reference gate, retained private references, administrator MFA and cache controls. The existing integration and browser results cover the autosave conflict, taxonomy and slug retention, and avatar request ordering. The review clarified the SDD withdrawal policy to distinguish visibility from private retention. Application code was unchanged during the final review, so the 138-test evidence still applies.
 
 The first hosted run stopped at a Gitleaks false positive on the SDD list of R2 environment variable names. The follow-up describes the settings and points to `.env.example` for the exact names. The secret scanner and its rules were preserved. [Initial hosted run](https://github.com/abhishek-kr01/Blogsy/actions/runs/47516719339)
+
+## Hosted verification and closure
+
+Foundation CI passed on `b3b9b9dc8b236eb515daf8c03a2d52a47ae1a05e`. Clean installation, Gitleaks, dependency audit, formatting, ESLint, strict TypeScript and the production build passed. Hosted logs confirmed 56 unit, 50 isolated MongoDB replica-set integration and 32 Chromium Playwright tests. GitHub recorded zero deployments for the implementation and documentation correction. [Passing hosted run](https://github.com/abhishek-kr01/Blogsy/actions/runs/47516806173)
+
+The PRD and SDD milestone gates for secure owner publishing, guest reading and SEO are satisfied. M3C completes M3 on `dev`. The remaining live provider, performance, device and accessibility checks stay open for release verification.

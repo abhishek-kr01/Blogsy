@@ -74,4 +74,10 @@ Release readiness still requires live Atlas, Google sign-in and recent proof, Re
 
 ## M3C publication and public reading
 
-M3C passed final review on `dev`. All 138 local tests and the production-mode smoke passed. The initial release uses private R2 storage with application-controlled derivative delivery. The owner deferred the separate public bucket, CDN promotion and CDN retraction until staging or production measurements justify them. The [implementation record](technical/M3C_IMPLEMENTATION.md) documents transactional publishing, public discovery and withdrawal. M3 closure is pending hosted Foundation CI.
+**M3C is complete on `dev`.** The implementation and approved architecture changes passed final review. Private R2 serves derivatives through the application's live-reference gate. The separate public bucket, CDN promotion and CDN retraction remain deferred until measurements justify them. All 138 local tests and the local production smoke passed. Hosted Foundation CI confirmed 56 unit, 50 MongoDB replica-set integration and 32 Chromium tests. [Implementation commit](https://github.com/abhishek-kr01/Blogsy/commit/c2a72f711bae4f1f161ca4be7cd1504ff0a2a082) · [Hosted Foundation CI](https://github.com/abhishek-kr01/Blogsy/actions/runs/47516806173) · [Implementation record](technical/M3C_IMPLEMENTATION.md)
+
+## M3 publishing
+
+**M3 is complete on `dev`.** M3A, M3B and M3C meet the milestone criteria for private editorial work, taxonomy and series, authenticated media and draft preview, secure owner publishing, guest reading and SEO. Review and tests covered publication, live updates, withdrawal, and the protection of drafts and unpublished media.
+
+Release verification still requires live isolated R2, Render memory and egress sizing, bandwidth and staging latency measurements, actual Safari and mobile-device testing, and manual assistive-technology checks. Existing provider and recovery requirements remain open.
