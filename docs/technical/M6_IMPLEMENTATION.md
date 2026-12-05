@@ -1,6 +1,6 @@
 # M6 advanced publishing and AI
 
-Implemented on `dev` from approved baseline `a3192d909c53b9f7190b0a76771107f839ae9046`. The focused review passed. Formal closure awaits hosted Foundation CI.
+M6 is complete on `dev` from approved baseline `a3192d909c53b9f7190b0a76771107f839ae9046`. [Reviewed implementation](https://github.com/abhishek-kr01/Blogsy/commit/a14bb2147384f0a35e1f9abad565c161b312c0aa)
 
 ## Implementation
 
@@ -26,4 +26,4 @@ The implementation uses the existing Studio shell, form controls, dialogs and pr
 
 ## Focused review
 
-The review checked publication leases, schedule generations and retry limits, revision restoration while a version is live, Trash retention and shared-media cleanup, concurrent conversions, and Studio MFA and quotas for Gemini. The assistant uses editorial text supplied for the request. Reader suggestion data stays in the private feedback workflow, and generated text reaches a draft through an explicit editor action. The review found no blockers and reused the 151-test local evidence.
+The review checked publication leases, schedule generations and retry limits, revision restoration while a version is live, Trash retention and shared-media cleanup, concurrent conversions, and Studio MFA and quotas for Gemini. The assistant uses editorial text supplied for the request. Reader suggestion data stays in the private feedback workflow, and generated text reaches a draft through an explicit editor action. The review reused the 151-test local evidence. Hosted Foundation CI passed all gates on the reviewed implementation and confirmed the same test counts. [Hosted Foundation CI](https://github.com/abhishek-kr01/Blogsy/actions/runs/47566924239)

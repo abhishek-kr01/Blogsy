@@ -96,4 +96,6 @@ Release verification still requires live Resend sender and inbox delivery checks
 
 ## M6 advanced publishing and AI
 
-M6 passed focused review on the approved dev baseline. Formal closure awaits hosted Foundation CI. The [implementation record](technical/M6_IMPLEMENTATION.md) covers scheduled publication, revision restoration, Trash cleanup, idea conversion, Studio-only Gemini assistance, and outstanding live-provider checks. M7 remains pending approval.
+**M6 is complete on `dev`.** Final review covered scheduled publication and retry fencing, revision restoration, Trash and shared-media cleanup, idempotent idea conversion, and Studio-only Gemini assistance. Hosted Foundation CI passed all gates, including 57 unit, 60 MongoDB replica-set integration and 34 Chromium tests. [Implementation commit](https://github.com/abhishek-kr01/Blogsy/commit/a14bb2147384f0a35e1f9abad565c161b312c0aa) · [Hosted Foundation CI](https://github.com/abhishek-kr01/Blogsy/actions/runs/47566924239) · [Implementation record](technical/M6_IMPLEMENTATION.md)
+
+Live Gemini verification remains open for release. It covers the selected model with a scoped key, structured and plain-text results, quota and timeout behavior, latency and billing. Existing live-provider, manual accessibility and physical-device checks remain open. M7 remains pending approval.
