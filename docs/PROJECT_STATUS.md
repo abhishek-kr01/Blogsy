@@ -96,7 +96,7 @@ Live Gemini verification remains open for release. It covers the selected model 
 
 ## M7 administration and analytics
 
-M7 has passed focused review and awaits hosted Foundation CI for formal closure. The [implementation record](technical/M7_IMPLEMENTATION.md) covers Studio overview, reader administration, aggregate analytics, publication settings, activity and jobs.
+**M7 is complete on `dev`.** The focused review confirmed the Studio overview, reader administration, aggregate analytics, publication settings, activity and job controls. It also corrected a race between Studio and worker reconciliation that could leave campaign status stale. The 155-test local suite and hosted Foundation CI passed. [Implementation commit](https://github.com/abhishek-kr01/Blogsy/commit/94d1e91c6d2e71da668ac8fd91c18c2052a12334) · [Hosted Foundation CI](https://github.com/abhishek-kr01/Blogsy/actions/runs/47576579063) · [Implementation record](technical/M7_IMPLEMENTATION.md)
 
 ## Outstanding release verification
 

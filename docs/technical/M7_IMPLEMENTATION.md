@@ -1,6 +1,6 @@
 # M7 administration and analytics
 
-Implemented on `dev` from the approved baseline `c756acc8ce9ae59bc71f113103454703bc8e7e2e`. The focused review passed. Formal closure awaits hosted Foundation CI.
+M7 is complete on `dev` from the approved baseline `c756acc8ce9ae59bc71f113103454703bc8e7e2e`. [Reviewed implementation](https://github.com/abhishek-kr01/Blogsy/commit/94d1e91c6d2e71da668ac8fd91c18c2052a12334)
 
 ## Studio workflows
 
@@ -31,4 +31,4 @@ The review confirmed the approved M7 workflows, including analytics definitions,
 
 - 57 unit and 64 MongoDB replica-set integration tests passed. The checks include concurrent duplicate views, bot and cross-origin filtering, live-only rankings and engagement, subscriber and verified-account transitions, newsletter outcomes, session revocation, settings validation, audit redaction and safe job controls.
 - All 34 Chromium regression tests passed. M7 checks include the visible article-view request, the analytics table and settings at 390 px, automated accessibility scans, reader search, and focus return from job reconciliation. The existing responsive and theme checks also passed.
-- Production build, strict TypeScript, ESLint and formatting passed. The integration suite passed on its isolated rerun after the existing startup process test timed out during concurrent browser verification. Hosted CI is pending review and commit.
+- Production build, strict TypeScript, ESLint and formatting passed. The integration suite passed on its isolated rerun after the existing startup process test timed out during concurrent browser verification. All 64 integration tests passed again after the reconciliation fix, and hosted Foundation CI passed all gates on the reviewed commit. [Hosted Foundation CI](https://github.com/abhishek-kr01/Blogsy/actions/runs/47576579063)
