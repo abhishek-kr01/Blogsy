@@ -1,9 +1,5 @@
-import { Discovery } from "@/components/experience/discovery";
+import { LiveDiscovery } from "@/components/experience/live-discovery";
 
 export default async function Search({ searchParams }: PageProps<"/search">) {
-  if (process.env.NODE_ENV === "development") {
-    const { articles } = await import("@/components/experience/articles");
-    return <Discovery search articles={articles} query={await searchParams} />;
-  }
-  return <Discovery search />;
+  return <LiveDiscovery query={await searchParams} search />;
 }

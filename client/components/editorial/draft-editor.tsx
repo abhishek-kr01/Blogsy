@@ -33,6 +33,7 @@ import {
 import { MetadataFields } from "./draft-metadata";
 import { AssetImage } from "./asset-image";
 import { MediaPicker } from "./media-library";
+import { PublicationActions } from "./publication-actions";
 import "./draft-editor.css";
 
 const Callout = Node.create({
@@ -455,6 +456,7 @@ function DraftWorkspace({ initial }: { initial: DraftRecord }) {
   return (
     <EditorShell
       mode="edit"
+      published={!!confirmed.live}
       live={{
         status: (
           <span role="status" aria-live="polite" className="ds-support">
@@ -467,6 +469,39 @@ function DraftWorkspace({ initial }: { initial: DraftRecord }) {
           window.confirm("Leave this editor with unsaved changes?"),
         actions: (
           <>
+            <PublicationActions
+              article={confirmed}
+              ready={!dirty && state === "saved" && !retryCheckpoint}
+              onChange={(current) =>
+                setConfirmed((previous) => {
+                  if ((current.generation ?? 0) < (previous.generation ?? 0))
+                    return previous;
+                  return {
+                    ...previous,
+                    generation: current.generation,
+                    live: current.live && {
+                      ...current.live,
+                      hasUnpublishedChanges:
+                        current.live.hasUnpublishedChanges ||
+                        current.draftVersion !== previous.draftVersion,
+                    },
+                  };
+                })
+              }
+              category={
+                options.categories.find(
+                  (item) => item.id === confirmed.draft.categoryId,
+                )?.name
+              }
+              tags={options.tags
+                .filter((item) => confirmed.draft.tagIds.includes(item.id))
+                .map((item) => item.name)}
+              series={
+                options.series.find(
+                  (item) => item.id === confirmed.draft.seriesId,
+                )?.name
+              }
+            />
             {!dirty && state === "saved" ? (
               <Link
                 href={"/studio/articles/" + initial.id + "/preview"}

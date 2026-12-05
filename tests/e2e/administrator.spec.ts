@@ -163,7 +163,7 @@ test("creates and edits private drafts, manages taxonomy, duplicates content, an
   context,
   request,
 }, testInfo) => {
-  test.setTimeout(90_000);
+  test.setTimeout(140_000);
   const client = new mongo.MongoClient(uri!);
   const db = client.db("blogsy_v2_test");
   const settings = loadAuthSettings(
@@ -549,6 +549,186 @@ test("creates and edits private drafts, manages taxonomy, duplicates content, an
     await expect(
       page.getByRole("alert").filter({ hasText: /retained revisions/ }),
     ).toBeVisible();
+
+    await page.goto(editorURL);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page
+      .getByRole("button", { name: "Publish article", exact: true })
+      .click();
+    const publishDialog = page.getByRole("dialog", {
+      name: "Publish article?",
+    });
+    await expect(
+      publishDialog.getByText("Selected · checked on publication"),
+    ).toBeVisible();
+    if (!process.env.CI)
+      await page.screenshot({
+        path: testInfo.outputPath("m3c-publish-desktop.png"),
+        animations: "disabled",
+      });
+    await publishDialog
+      .getByRole("button", { name: "Confirm publication" })
+      .click();
+    await expect(
+      page.getByRole("status").filter({ hasText: "Article is published." }),
+    ).toBeVisible({ timeout: 20_000 });
+    const liveLink = page.getByRole("link", { name: "View published article" });
+    const previousPath = await liveLink.getAttribute("href");
+    if (!previousPath) throw Error("Missing canonical publication path");
+    const guest = await context.browser()!.newContext({
+      javaScriptEnabled: false,
+      viewport: { width: 390, height: 844 },
+      colorScheme: "dark",
+    });
+    try {
+      const reading = await guest.newPage();
+      expect((await reading.goto(base + previousPath))?.status()).toBe(200);
+      await expect(
+        reading.getByRole("heading", { name: "Reconciled draft " + suffix }),
+      ).toBeVisible();
+      await expect(reading.getByText("Private image caption")).toBeVisible();
+      await expect(reading.locator('link[rel="canonical"]')).toHaveAttribute(
+        "href",
+        base + previousPath,
+      );
+      const structuredData = await reading
+        .locator('script[type="application/ld+json"]')
+        .textContent();
+      expect(JSON.parse(structuredData ?? "{}").headline).toBe(
+        "Reconciled draft " + suffix,
+      );
+      expect(
+        await reading.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(390);
+      if (!process.env.CI)
+        await reading.screenshot({
+          path: testInfo.outputPath("m3c-reading-mobile.png"),
+          animations: "disabled",
+          fullPage: true,
+        });
+      await reading.goto(base + "/");
+      await expect(
+        reading.getByRole("link", { name: "Reconciled draft " + suffix }),
+      ).toBeVisible();
+      await reading.goto(base + "/search?q=" + suffix);
+      await expect(
+        reading.getByRole("link", { name: "Reconciled draft " + suffix }),
+      ).toBeVisible();
+      await reading.goto(base + "/topics");
+      await reading.getByRole("link", { name: names[0] }).click();
+      await expect(
+        reading.getByRole("link", { name: "Reconciled draft " + suffix }),
+      ).toBeVisible();
+      await page
+        .getByLabel("Title", { exact: true })
+        .fill("Published update " + suffix);
+      await page
+        .getByRole("button", { name: "Article settings", exact: true })
+        .click();
+      const nextPath = "/articles/updated-" + suffix;
+      await page
+        .getByRole("complementary", { name: "Article settings" })
+        .getByLabel("URL slug")
+        .fill("updated-" + suffix);
+      await page
+        .getByRole("button", { name: "Save draft", exact: true })
+        .click();
+      await expect(
+        page.getByText("Published with unpublished changes"),
+      ).toBeVisible();
+      await reading.goto(base + previousPath);
+      await expect(
+        reading.getByRole("heading", { name: "Reconciled draft " + suffix }),
+      ).toBeVisible();
+      await page
+        .getByRole("button", { name: "Publish update", exact: true })
+        .click();
+      await page.getByRole("button", { name: "Confirm publication" }).click();
+      await expect(liveLink).toHaveAttribute("href", nextPath, {
+        timeout: 20_000,
+      });
+      const older = await request.get(base + previousPath, { maxRedirects: 0 });
+      expect(older.status()).toBe(308);
+      expect(older.headers().location).toBe(nextPath);
+      const onlineReading = await context.newPage();
+      try {
+        await onlineReading.goto(base + nextPath);
+        await expect(
+          onlineReading.getByRole("heading", {
+            name: "Published update " + suffix,
+          }),
+        ).toBeVisible();
+        await scan(onlineReading);
+      } finally {
+        await onlineReading.close();
+      }
+      await page
+        .getByRole("button", { name: "Unpublish", exact: true })
+        .click();
+      await page.getByRole("button", { name: "Confirm unpublish" }).click();
+      await expect(
+        page.getByRole("status").filter({ hasText: "Article is unpublished." }),
+      ).toBeVisible({ timeout: 20_000 });
+      for (const path of [previousPath, nextPath])
+        expect((await request.get(base + path)).status()).toBe(404);
+      for (const path of ["/rss.xml", "/sitemap.xml", "/search?q=" + suffix])
+        expect(await (await request.get(base + path)).text()).not.toContain(
+          "Published update " + suffix,
+        );
+    } finally {
+      await guest.close();
+    }
+
+    const currentApi = base + "/api/v1/admin/articles/" + articleId;
+    const beforePublish = (await (await page.request.get(currentApi)).json())
+      .data;
+    const csrfToken = (
+      await (await page.request.get(base + "/api/v1/auth/csrf")).json()
+    ).data.token;
+    let remoteSave: Promise<number> | undefined;
+    await page.route(
+      currentApi,
+      async (route) => {
+        if (route.request().method() === "GET") {
+          remoteSave = page.request
+            .patch(currentApi, {
+              headers: { Origin: base, "X-CSRF-Token": csrfToken },
+              data: {
+                expectedDraftVersion: beforePublish.draftVersion,
+                draft: {
+                  ...beforePublish.draft,
+                  title: "Saved in another tab " + suffix,
+                },
+              },
+            })
+            .then((response) => response.status());
+          await remoteSave;
+        }
+        await route.continue();
+      },
+      { times: 1 },
+    );
+    await page
+      .getByRole("button", { name: "Publish article", exact: true })
+      .click();
+    await page.getByRole("button", { name: "Confirm publication" }).click();
+    await expect(
+      page.getByRole("status").filter({ hasText: "Article is published." }),
+    ).toBeVisible();
+    expect(await remoteSave).toBe(200);
+    await page
+      .getByLabel("Title", { exact: true })
+      .fill("Unsaved in this tab " + suffix);
+    await page.getByRole("button", { name: "Save draft", exact: true }).click();
+    await expect(
+      page.getByRole("status").filter({ hasText: "Version conflict" }),
+    ).toBeVisible();
+    await expect(page.getByLabel("Title", { exact: true })).toHaveValue(
+      "Unsaved in this tab " + suffix,
+    );
+    const finalDraft = (await (await page.request.get(currentApi)).json()).data
+      .draft;
+    expect(finalDraft.title).toBe("Saved in another tab " + suffix);
   } finally {
     const articles = db.collection("articles");
     const articleIds = (
@@ -558,7 +738,12 @@ test("creates and edits private drafts, manages taxonomy, duplicates content, an
     ).map((row) => row._id);
     await Promise.all([
       articles.deleteMany({ authorId: owner }),
-      ...["articleRevisions", "articleSlugs"].map((collection) =>
+      ...[
+        "articleRevisions",
+        "articleSlugs",
+        "publicationOperations",
+        "seriesMemberships",
+      ].map((collection) =>
         db
           .collection(collection)
           .deleteMany({ articleId: { $in: articleIds } }),

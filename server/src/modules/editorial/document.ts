@@ -73,7 +73,10 @@ function href(value: unknown) {
   return value;
 }
 
-export function renderDocument(input: unknown, privatePreview = false) {
+export function renderDocument(
+  input: unknown,
+  imageDelivery: boolean | ((id: string) => string) = false,
+) {
   const headings: { id: string; text: string; level: number }[] = [];
   const imageIds: string[] = [];
   const anchors = new Set<string>();
@@ -162,8 +165,12 @@ export function renderDocument(input: unknown, privatePreview = false) {
           return fail();
         imageIds.push(assetId);
         // Neutral stored render artifacts carry asset IDs. Only authorized preview emits private URLs.
-        const src = privatePreview
-          ? ' src="/api/v1/admin/media/' + assetId + '/private"'
+        const src = imageDelivery
+          ? ' src="' +
+            (typeof imageDelivery === "function"
+              ? escape(imageDelivery(assetId))
+              : "/api/v1/admin/media/" + assetId + "/private") +
+            '"'
           : "";
         const html =
           '<figure class="article-image"><img' +

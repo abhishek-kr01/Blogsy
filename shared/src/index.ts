@@ -4,3 +4,4 @@ export * from "./schemas/auth.js";
 export * from "./schemas/editorial.js";
 export type * from "./types/api.js";
 export type * from "./types/editorial.js";
+export type * from "./types/publication.js";

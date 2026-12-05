@@ -87,7 +87,7 @@ function editable(content: ArticleContent) {
   };
 }
 
-function fingerprint(content: ArticleContent) {
+export function fingerprint(content: ArticleContent) {
   return createHash("sha256")
     .update(
       JSON.stringify(editable(content), (_key, value: unknown) =>
@@ -103,11 +103,30 @@ function fingerprint(content: ArticleContent) {
     .digest("hex");
 }
 
+function liveDto(article: Article): DraftRecord["live"] {
+  const live = article.liveSummary;
+  if (
+    !live?.slug ||
+    !live.publishedAt ||
+    !live.updatedAt ||
+    !live.fingerprint ||
+    !article.liveRevisionId
+  )
+    return;
+  return {
+    slug: live.slug,
+    publishedAt: live.publishedAt.toISOString(),
+    updatedAt: live.updatedAt.toISOString(),
+    hasUnpublishedChanges: live.fingerprint !== fingerprint(article.draft),
+  };
+}
 const dto = (article: Article): DraftRecord => ({
   id: article._id.toHexString(),
   draftVersion: article.draftVersion,
   updatedAt: article.updatedAt.toISOString(),
   draft: editable(article.draft),
+  live: liveDto(article),
+  generation: article.scheduleGeneration,
 });
 const taxDto = ({
   _id,
@@ -126,7 +145,7 @@ const taxDto = ({
     ? { coverAssetId: coverAssetId?.toHexString() ?? null }
     : {}),
 });
-function draftImages(content: ArticleContent) {
+export function draftImages(content: ArticleContent) {
   return [
     ...(content.coverAssetId
       ? [{ assetId: content.coverAssetId, fieldKey: "cover" }]
@@ -233,6 +252,44 @@ export function editorial(db: mongo.Db, client: mongo.MongoClient, owner: Id) {
       { slug, articleId, kind: "RESERVED", createdAt: new Date() },
       { session },
     );
+  }
+  async function releaseUnusedSlug(
+    slug: string,
+    articleId: Id,
+    session: Transaction,
+  ) {
+    if (
+      await revisions.findOne(
+        { articleId, "snapshot.slug": slug },
+        { session, projection: { _id: 1 } },
+      )
+    )
+      return;
+    await slugs.deleteOne({ slug, articleId, kind: "RESERVED" }, { session });
+  }
+  async function requireUnusedTaxonomy(
+    kind: TaxonomyKind,
+    id: Id,
+    session: Transaction,
+  ) {
+    const field = links.find(([name]) => name === kind)![1];
+    const options = { session, projection: { _id: 1 } };
+    const linked = await articles.findOne(
+      {
+        $or: [{ ["draft." + field]: id }, { ["liveSummary." + field]: id }],
+      },
+      options,
+    );
+    const saved = await revisions.findOne(
+      { ["snapshot." + field]: id },
+      options,
+    );
+    if (linked || saved)
+      throw new AccountError(
+        409,
+        "TAXONOMY_REFERENCED",
+        "Remove the entry from its articles and retained revisions before deactivating or deleting it.",
+      );
   }
   async function create(
     source: ArticleContent | undefined,
@@ -442,6 +499,8 @@ export function editorial(db: mongo.Db, client: mongo.MongoClient, owner: Id) {
           status: status(row),
           draftVersion: row.draftVersion,
           updatedAt: row.updatedAt.toISOString(),
+          live: liveDto(row),
+          generation: row.scheduleGeneration,
           category:
             categoryNames.get(row.draft.categoryId?.toHexString() ?? "") ??
             null,
@@ -499,10 +558,7 @@ export function editorial(db: mongo.Db, client: mongo.MongoClient, owner: Id) {
           );
           if (existing && !existing.articleId.equals(id)) throw taken();
           if (!existing) await reserve(content.slug, id, session);
-          await slugs.deleteOne(
-            { slug: current.draft.slug, articleId: id, kind: "RESERVED" },
-            { session },
-          );
+          await releaseUnusedSlug(current.draft.slug, id, session);
         }
         const saved = await articles.findOneAndUpdate(
           {
@@ -582,7 +638,7 @@ export function editorial(db: mongo.Db, client: mongo.MongoClient, owner: Id) {
               retained: { $ne: true },
               _id: { $nin: protectedIds },
             },
-            { session, projection: { _id: 1 } },
+            { session, projection: { _id: 1, "snapshot.slug": 1 } },
           )
           .sort({ revisionNo: -1 })
           .skip(50)
@@ -603,6 +659,11 @@ export function editorial(db: mongo.Db, client: mongo.MongoClient, owner: Id) {
             [],
             "ARTICLE",
           );
+        for (const slug of new Set(
+          expired.map((revision) => revision.snapshot.slug),
+        ))
+          if (slug !== row.draft.slug)
+            await releaseUnusedSlug(slug, id, session);
         await audit("ARTICLE", id, "ARTICLE_CHECKPOINT_CREATED", session);
         return { revisionNo: row.nextRevisionNo, created: true };
       });
@@ -657,6 +718,14 @@ export function editorial(db: mongo.Db, client: mongo.MongoClient, owner: Id) {
             .toLowerCase(),
         };
         if (id) {
+          if (
+            fields.active === false &&
+            (await storage.findOne(
+              { _id: id, active: true },
+              { session, projection: { _id: 1 } },
+            ))
+          )
+            await requireUnusedTaxonomy(kind, id, session);
           const updated = await storage.findOneAndUpdate(
             { _id: id },
             { $set: values, $currentDate: { updatedAt: true } },
@@ -717,24 +786,7 @@ export function editorial(db: mongo.Db, client: mongo.MongoClient, owner: Id) {
             [],
             "ARTICLE",
           );
-        const field = links.find(([name]) => name === kind)![1];
-        const options = { session, projection: { _id: 1 } };
-        const linked = await articles.findOne(
-          {
-            $or: [{ ["draft." + field]: id }, { ["liveSummary." + field]: id }],
-          },
-          options,
-        );
-        const saved = await revisions.findOne(
-          { ["snapshot." + field]: id },
-          options,
-        );
-        if (linked || saved)
-          throw new AccountError(
-            409,
-            "TAXONOMY_REFERENCED",
-            "Remove the entry from its articles and retained revisions before deleting it.",
-          );
+        await requireUnusedTaxonomy(kind, id, session);
         await audit("TAXONOMY", id, "TAXONOMY_DELETED", session);
       });
     },

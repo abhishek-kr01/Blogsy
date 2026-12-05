@@ -31,7 +31,7 @@ export default async function Studio({ searchParams }: PageProps<"/studio">) {
         <h2 className="ds-ui-heading">Publication workspace</h2>
         <EditorialCounts />
         <p className="ds-support">
-          Write and organize private drafts. Public publishing is unavailable.
+          Write private drafts and manage the public publication.
         </p>
         <Link
           href="/studio/articles"

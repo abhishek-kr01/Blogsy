@@ -1,0 +1,255 @@
+openapi: 3.1.0
+info:
+  title: Blogsy V2 M3C publication
+  version: "1"
+servers:
+  - url: /api/v1
+paths:
+  /articles:
+    get:
+      summary: List eligible live articles
+      parameters:
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/Limit" }
+        - { name: q, in: query, schema: { type: string, maxLength: 100 } }
+        - {
+            name: category,
+            in: query,
+            schema: { $ref: "#/components/schemas/Slug" },
+          }
+        - {
+            name: tag,
+            in: query,
+            schema: { $ref: "#/components/schemas/Slug" },
+          }
+        - {
+            name: series,
+            in: query,
+            schema: { $ref: "#/components/schemas/Slug" },
+          }
+        - {
+            name: sort,
+            in: query,
+            schema: { enum: [latest, oldest, updated, relevance] },
+          }
+        - { name: featured, in: query, schema: { const: "true" } }
+      responses:
+        "200":
+          {
+            description: No-store envelope with items,
+            page,
+            limit,
+            total and availability.,
+          }
+        "422": { $ref: "#/components/responses/Error" }
+  /articles/{slug}:
+    parameters:
+      - { $ref: "#/components/parameters/Slug" }
+    get:
+      summary: Return the live article or its canonical slug for an alias
+      responses:
+        "200":
+          {
+            description: No-store envelope with canonicalSlug and alias; article is present for the canonical slug.,
+          }
+        "404": { $ref: "#/components/responses/Error" }
+  /articles/{id}/related:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+    get:
+      summary: Return published recommendations and series neighbors
+      responses:
+        "200": { description: Envelope with items, previous and next. }
+        "404": { $ref: "#/components/responses/Error" }
+  /categories:
+    get: &taxonomyList
+      summary: List public taxonomy terms with live article counts
+      parameters:
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/Limit" }
+      responses:
+        "200": { description: Envelope with items, page and limit. }
+  /tags:
+    get: *taxonomyList
+  /series:
+    get: *taxonomyList
+  /categories/{slug}:
+    parameters:
+      - { $ref: "#/components/parameters/Slug" }
+    get: &taxonomyDetail
+      summary: Return the public term and its live article page
+      parameters:
+        - { $ref: "#/components/parameters/Page" }
+        - { $ref: "#/components/parameters/Limit" }
+      responses:
+        "200":
+          {
+            description: Envelope with topic,
+            items,
+            page,
+            limit,
+            total and optional series cover.,
+          }
+        "404": { $ref: "#/components/responses/Error" }
+  /tags/{slug}:
+    parameters:
+      - { $ref: "#/components/parameters/Slug" }
+    get: *taxonomyDetail
+  /series/{slug}:
+    parameters:
+      - { $ref: "#/components/parameters/Slug" }
+    get: *taxonomyDetail
+  /media/{id}/{variant}:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+      - name: variant
+        in: path
+        required: true
+        schema: { type: string, pattern: "^(default|[0-9]{1,4})$" }
+    get:
+      summary: Deliver a derivative that has a committed live reference
+      responses:
+        "200":
+          description: Private-origin WebP bytes with no-store.
+          content:
+            image/webp:
+              schema: { type: string, format: binary }
+        "404": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /admin/articles/{id}/publish:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+      - { $ref: "#/components/parameters/Csrf" }
+    post:
+      summary: Commit publication of a saved draft or retained revision
+      security: [{ OwnerSession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Publish" }
+      responses:
+        "200":
+          {
+            description: Committed result with slug,
+            publishedAt,
+            updatedAt,
+            generation and revisionId. The same request key replays the result.,
+          }
+        "401": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+  /admin/articles/{id}/unpublish:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+      - { $ref: "#/components/parameters/Csrf" }
+    post:
+      summary: Withdraw an article and preserve its private draft and revisions
+      security: [{ OwnerSession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedDraftVersion, expectedGeneration, confirm]
+              additionalProperties: false
+              properties:
+                expectedDraftVersion: { type: integer, minimum: 1 }
+                expectedGeneration: { type: integer, minimum: 0 }
+                confirm: { const: true }
+      responses:
+        "200": { description: Envelope with the committed generation. }
+        "401": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /admin/series/{id}/order:
+    parameters:
+      - { $ref: "#/components/parameters/Id" }
+    get:
+      summary: Return the Studio live member order
+      security: [{ OwnerSession: [] }]
+      responses:
+        "200": { description: Envelope with items and orderVersion. }
+        "401": { $ref: "#/components/responses/Error" }
+    put:
+      summary: Change the live series order
+      security: [{ OwnerSession: [] }]
+      parameters:
+        - { $ref: "#/components/parameters/Csrf" }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedOrderVersion, articleIds]
+              additionalProperties: false
+              properties:
+                expectedOrderVersion: { type: integer, minimum: 0 }
+                articleIds:
+                  type: array
+                  uniqueItems: true
+                  maxItems: 500
+                  items: { $ref: "#/components/schemas/Id" }
+      responses:
+        "200": { description: Envelope with the new orderVersion. }
+        "409": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+components:
+  securitySchemes:
+    OwnerSession:
+      type: apiKey
+      in: cookie
+      name: __Host-blogsy_session
+      description: MFA-authorized owner session. Local environments use their existing local cookie.
+  responses:
+    Error:
+      description: Blogsy error envelope with code, message, details and request ID.
+  parameters:
+    Id:
+      {
+        name: id,
+        in: path,
+        required: true,
+        schema: { $ref: "#/components/schemas/Id" },
+      }
+    Slug:
+      {
+        name: slug,
+        in: path,
+        required: true,
+        schema: { $ref: "#/components/schemas/Slug" },
+      }
+    Page:
+      {
+        name: page,
+        in: query,
+        schema: { type: integer, minimum: 1, maximum: 250 },
+      }
+    Limit:
+      {
+        name: limit,
+        in: query,
+        schema: { type: integer, minimum: 1, maximum: 50 },
+      }
+    Csrf:
+      {
+        name: X-CSRF-Token,
+        in: header,
+        required: true,
+        schema: { type: string },
+      }
+  schemas:
+    Id: { type: string, pattern: "^[a-f0-9]{24}$" }
+    Slug:
+      { type: string, maxLength: 100, pattern: "^[a-z0-9]+(?:-[a-z0-9]+)*$" }
+    Publish:
+      type: object
+      required: [expectedDraftVersion, requestKey, confirm]
+      additionalProperties: false
+      properties:
+        expectedDraftVersion: { type: integer, minimum: 1 }
+        requestKey: { type: string, pattern: "^[A-Za-z0-9_-]{16,128}$" }
+        revisionId: { $ref: "#/components/schemas/Id" }
+        confirm: { const: true }

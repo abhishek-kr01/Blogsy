@@ -16,7 +16,12 @@ import type { Operation } from "./store.ts";
 export class AccountError extends Error {
   readonly status: number;
   readonly code: string;
-  constructor(status: number, code: string, message: string) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    readonly details: Array<{ field: string; message: string }> = [],
+  ) {
     super(message);
     this.status = status;
     this.code = code;

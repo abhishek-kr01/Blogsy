@@ -14,6 +14,7 @@ import { Alert, Status } from "@/components/ui/feedback";
 import { Dialog } from "@/components/ui/overlays";
 import { accountRequest, authError } from "@/lib/auth-request";
 import { MediaPicker } from "./media-library";
+import { SeriesOrder } from "./series-order";
 
 const terms = {
   categories: ["Categories", "category"],
@@ -276,6 +277,9 @@ export function TaxonomyManagement({ kind }: { kind: TaxonomyKind }) {
                 <Status>{row.active ? "Active" : "Inactive"}</Status>
               </div>
               <div className="flex flex-wrap gap-2">
+                {kind === "series" && (
+                  <SeriesOrder id={row.id} name={row.name} />
+                )}
                 <Button
                   variant="outline"
                   disabled={busy}

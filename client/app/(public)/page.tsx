@@ -1,9 +1,17 @@
 import { getPublicationName } from "@blogsy/server/foundation-query";
 import Image from "next/image";
 import { connection } from "next/server";
-import { Suspense } from "react";
 import blogIcon from "@/src/assets/blog_icon.png";
 import { PublicationHome } from "@/components/experience/publication";
+import Link from "next/link";
+import { PublicationHeading } from "@/components/experience/publication";
+import {
+  CardGrid,
+  PublishedCard,
+  PublicationUnavailable,
+  TopicGrid,
+} from "@/components/editorial/public-publication";
+import { articles as published, terms } from "@/lib/publication";
 
 async function HomeContent({
   searchParams,
@@ -28,16 +36,62 @@ async function HomeContent({
       );
     }
   }
-  return <PublicationHome name={name} />;
+  const result = await Promise.all([
+    published("?limit=7"),
+    published("?limit=1&featured=true"),
+    terms("categories", "?limit=6"),
+    terms("series", "?limit=3"),
+  ]).catch(() => null);
+  if (!result) return <PublicationUnavailable route="/" />;
+  const [latest, featured, topics, series] = result;
+  if (!latest?.items.length) return <PublicationHome name={name} />;
+  const lead = featured?.items[0];
+  const recent = latest.items
+    .filter((item) => item.id !== lead?.id)
+    .slice(0, 6);
+  return (
+    <div className="grid gap-10 sm:gap-14">
+      <PublicationHeading title={name}>
+        A thoughtful space for technology, artificial intelligence, careers, and
+        ideas worth exploring.
+      </PublicationHeading>
+      {lead && <PublishedCard story={lead} featured />}
+      {!!recent.length && (
+        <section className="grid gap-4">
+          <h2 className="ds-editorial-heading">Latest articles</h2>
+          <CardGrid items={recent} />
+          <Link href="/articles" className="underline">
+            Browse all articles
+          </Link>
+        </section>
+      )}
+      {!!topics?.items.length && (
+        <section className="grid gap-4">
+          <h2 className="ds-editorial-heading">Explore topics</h2>
+          <TopicGrid items={topics.items} />
+        </section>
+      )}
+      {!!series?.items.length && (
+        <section className="grid gap-4">
+          <h2 className="ds-editorial-heading">Series</h2>
+          <TopicGrid items={series.items} />
+        </section>
+      )}
+      <section className="grid gap-3">
+        <h2 className="ds-editorial-heading">Newsletter</h2>
+        <Link href="/newsletter" className="underline">
+          Newsletter updates
+        </Link>
+      </section>
+    </div>
+  );
 }
 
-export default function Home({ searchParams }: PageProps<"/">) {
+export default async function Home({ searchParams }: PageProps<"/">) {
   return (
     <div className="grid min-w-0 gap-3 py-4 sm:py-8">
       <Image src={blogIcon} width={32} height={32} alt="" />
-      <Suspense fallback={<p role="status">Loading Blogsy…</p>}>
-        <HomeContent searchParams={searchParams} />
-      </Suspense>
+      {await HomeContent({ searchParams })}
     </div>
   );
 }

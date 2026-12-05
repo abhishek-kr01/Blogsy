@@ -22,7 +22,7 @@ Local `dev` tracks `origin/dev`. Local `main`, GitHub `main`, and the published 
 
 - **Render, M8 release readiness.** Verify live staging startup, ingress, health checks, and graceful shutdown before production rollout.
 - **MongoDB Atlas, M2 identity and M8 release readiness.** Verify staging connectivity, scoped credentials, and environment isolation before validating production configuration.
-- **Cloudflare R2, M3 publishing and M8 release readiness.** Verify bucket permissions, private and public asset access, and the publication visibility gate.
+- **Cloudflare R2, M3 publishing and M8 release readiness.** Verify private bucket permissions and public derivative delivery through the application visibility gate.
 
 See the [verification record](technical/FOUNDATION_VERIFICATION.md) for the M0 Git and CI evidence.
 
@@ -71,3 +71,7 @@ Release readiness still requires live Atlas, Google sign-in and recent proof, Re
 ## M3B private media and article preview
 
 **M3B is complete on `dev`.** The implementation passed final security review, 134 local tests, a production-mode smoke run and all hosted Foundation CI gates. Hosted logs confirm 56 unit, 46 replica-set integration and 32 Chromium tests. The [implementation record](technical/M3B_IMPLEMENTATION.md) covers the review, benchmark, and outstanding live R2 and Render sizing checks. Publication, article-media promotion and public discovery remain M3C work. [Implementation commit](https://github.com/abhishek-kr01/Blogsy/commit/04aad1c1c9c4288227b6086590ddcbdbc4ed60a3) · [Hosted Foundation CI](https://github.com/abhishek-kr01/Blogsy/actions/runs/47511299701)
+
+## M3C publication and public reading
+
+M3C passed final review on `dev`. All 138 local tests and the production-mode smoke passed. The initial release uses private R2 storage with application-controlled derivative delivery. The owner deferred the separate public bucket, CDN promotion and CDN retraction until staging or production measurements justify them. The [implementation record](technical/M3C_IMPLEMENTATION.md) documents transactional publishing, public discovery and withdrawal. M3 closure is pending hosted Foundation CI.

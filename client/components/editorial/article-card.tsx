@@ -3,7 +3,7 @@ import Link from "next/link";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-type Cover = Pick<ImageProps, "src" | "alt">;
+type Cover = Pick<ImageProps, "src" | "alt" | "unoptimized">;
 type ArticleCardProps = {
   href: string;
   title: string;

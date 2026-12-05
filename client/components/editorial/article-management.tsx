@@ -128,7 +128,7 @@ export function ArticleList() {
         <div>
           <h1 className="ds-studio-title">Articles</h1>
           <p className="ds-support mt-1">
-            Write and organize private drafts in Studio.
+            Manage private drafts and published articles in Studio.
           </p>
         </div>
         <Link
@@ -219,7 +219,11 @@ export function ArticleList() {
                   {row.title.trim() || "Untitled article"}
                 </Link>
                 <div className="flex flex-wrap items-center gap-2">
-                  <Status>{statuses[row.status]}</Status>
+                  <Status>
+                    {row.live?.hasUnpublishedChanges
+                      ? "Published with unpublished changes"
+                      : statuses[row.status]}
+                  </Status>
                   <span className="ds-support">
                     {[row.category, row.series].filter(Boolean).join(" · ")}
                   </span>
@@ -227,6 +231,24 @@ export function ArticleList() {
                 <p className="ds-meta">
                   Updated {new Date(row.updatedAt).toLocaleString()}
                 </p>
+                <div className="flex flex-wrap gap-3">
+                  <Link
+                    prefetch={false}
+                    href={"/studio/articles/" + row.id + "/preview"}
+                    className="underline"
+                  >
+                    Preview saved draft
+                  </Link>
+                  {row.live && (
+                    <Link
+                      prefetch={false}
+                      href={"/articles/" + row.live.slug}
+                      className="underline"
+                    >
+                      View published article
+                    </Link>
+                  )}
+                </div>
               </div>
               <Dialog
                 trigger="Duplicate draft"

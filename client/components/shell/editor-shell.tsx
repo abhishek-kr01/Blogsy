@@ -64,7 +64,9 @@ export function EditorShell({
             <div className="flex flex-wrap gap-2">
               <Status tone={published ? "success" : "neutral"}>
                 {live
-                  ? "Private draft"
+                  ? published
+                    ? "Published · Private working draft"
+                    : "Private draft"
                   : process.env.NODE_ENV === "development" &&
                     (published
                       ? "Illustrative published article"
@@ -118,7 +120,7 @@ export function EditorShell({
               </IconButton>
             )}
             {live?.actions}
-            <Button disabled>Publish</Button>
+            {!live && <Button disabled>Publish</Button>}
           </div>
         </div>
       </header>

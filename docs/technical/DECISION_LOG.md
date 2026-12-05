@@ -81,3 +81,8 @@ V1 uses Vite and React for public reading, search, category browsing, and an adm
 - Keep the media storage adapter explicitly configured and server-only. The isolated loopback test environment can opt into bounded memory storage. Saved-draft preview resolves validated assets through authenticated same-origin delivery. M3C owns public visibility and promotion.
 - Normalize full-resolution private sources to high-quality JPEG for opaque images or PNG for transparency. Reuse the normalized source for derivatives to avoid expensive input decoding and AVIF or WebP re-encoding at full size. Render memory sizing stays open until Linux and staging measurements are available.
 - Use create-only uploads and private zero-byte markers for uncertain writes. Exact-key cleanup overwrites any stored image data and fences later conditional commits. Successful assets with confirmed writes use exact-key deletion. Keep failed and deleted key records for reconciliation.
+
+## M3C initial-release media delivery
+
+- The owner approved one private R2 bucket per environment and application-controlled delivery at stable media URLs. Only committed live revision references authorize public derivative bytes. Verify private derivatives before publication, recheck references in the transaction, and use no-store on delivery. Unpublishing revokes the last live reference without deleting bytes that a draft, retained revision or another live article needs.
+- Defer the separate public bucket, CDN promotion and CDN retraction until measured traffic, cost or performance justify them. Preserve the existing private upload admission, immutable keys, late-write fencing and exact-key reconciliation. Measure live R2 latency, delivery traffic, Render memory and outbound bandwidth in staging.

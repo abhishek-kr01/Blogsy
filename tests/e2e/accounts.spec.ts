@@ -148,11 +148,50 @@ test("completes verification, reader sign-in and sign-out, and password recovery
     mimeType: "image/png",
     buffer: avatar,
   });
-  await page.getByRole("button", { name: "Replace avatar" }).click();
+  let finishReplacement!: () => void;
+  const replacementGate = new Promise<void>((resolve) => {
+    finishReplacement = resolve;
+  });
+  await page.route(
+    "**/api/v1/me/avatar",
+    async (route) => {
+      await replacementGate;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  try {
+    await page.getByRole("button", { name: "Replace avatar" }).click();
+    await expect(
+      page.getByRole("button", { name: "Remove avatar" }),
+    ).toBeDisabled();
+  } finally {
+    finishReplacement();
+  }
   await expect(
     page.getByRole("img", { name: "Your profile avatar" }),
   ).not.toHaveAttribute("src", originalAvatar!);
-  await page.getByRole("button", { name: "Remove avatar" }).click();
+  let finishRemoval!: () => void;
+  const removal = new Promise<void>((resolve) => {
+    finishRemoval = resolve;
+  });
+  await page.route(
+    "**/api/v1/me/avatar",
+    async (route) => {
+      await removal;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  try {
+    await page.getByRole("button", { name: "Remove avatar" }).click();
+    await expect(
+      page.getByRole("button", { name: "Replace avatar" }),
+    ).toBeDisabled();
+    await expect(page.getByLabel("Image file")).toBeDisabled();
+  } finally {
+    finishRemoval();
+  }
   await expect(
     page.getByRole("img", { name: "Profile initials" }),
   ).toBeVisible();

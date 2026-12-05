@@ -33,7 +33,7 @@ export async function authRequest<T = { status: string }>(
 
 export async function accountRequest<T = { status: string }>(
   path: string,
-  method: "GET" | "POST" | "PATCH" | "DELETE",
+  method: "GET" | "POST" | "PATCH" | "DELETE" | "PUT",
   body?: object,
 ): Promise<T> {
   if (method === "GET")
@@ -59,7 +59,9 @@ export async function accountRequest<T = { status: string }>(
       },
       body: multipart ? body : JSON.stringify(body ?? {}),
       cache: "no-store",
-      signal: AbortSignal.timeout(multipart ? 90_000 : 20_000),
+      signal: AbortSignal.timeout(
+        multipart || path.endsWith("/publish") ? 90_000 : 20_000,
+      ),
     }),
   );
 }

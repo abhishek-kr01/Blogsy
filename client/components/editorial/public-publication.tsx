@@ -1,0 +1,335 @@
+import type {
+  EditorialPage,
+  PublicArticle,
+  PublicCard,
+  PublicTopic,
+} from "@blogsy/shared";
+import Image from "next/image";
+import Link from "next/link";
+import { Button } from "@/components/ui/button";
+import { EmptyState, Alert } from "@/components/ui/feedback";
+import { Field, SearchInput, Select } from "@/components/ui/fields";
+import { ArticleCard, ArticleMetadata } from "./article-card";
+import { Contents, EditorialProse } from "./reading";
+import { ReadingControls } from "./public-reading-controls";
+import { PublicationHeading } from "@/components/experience/publication";
+import "./draft-editor.css";
+
+const date = (iso: string) =>
+  new Intl.DateTimeFormat("en", {
+    dateStyle: "medium",
+    timeZone: "UTC",
+  }).format(new Date(iso));
+
+export function PublishedCard({
+  story,
+  featured = false,
+}: {
+  story: PublicCard;
+  featured?: boolean;
+}) {
+  return (
+    <ArticleCard
+      href={"/articles/" + story.slug}
+      title={story.title}
+      excerpt={story.excerpt}
+      topic={story.category?.name}
+      cover={story.cover ? { ...story.cover, unoptimized: true } : undefined}
+      heading="h2"
+      variant={featured ? "featured" : "standard"}
+      metadata={
+        <ArticleMetadata
+          date={date(story.publishedAt)}
+          dateIso={story.publishedAt}
+          minutes={story.minutes}
+        />
+      }
+    />
+  );
+}
+export function PublicationUnavailable({ route }: { route: string }) {
+  return (
+    <Alert tone="error" title="The publication is temporarily unavailable.">
+      <Link href={route} prefetch={false}>
+        Try again
+      </Link>
+    </Alert>
+  );
+}
+export function TopicGrid({ items }: { items: PublicTopic[] }) {
+  return (
+    <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+      {items.map((item) => (
+        <li
+          key={item.href}
+          className="grid gap-2 rounded-lg border border-border bg-card p-4"
+        >
+          <Link href={item.href} className="ds-ui-heading underline">
+            {item.name}
+          </Link>
+          {item.description && <p className="ds-support">{item.description}</p>}
+          <p className="ds-meta">
+            {item.count} {item.count === 1 ? "article" : "articles"}
+          </p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+export function CardGrid({ items }: { items: PublicCard[] }) {
+  return (
+    <div className="grid gap-4 sm:grid-cols-2">
+      {items.map((story) => (
+        <PublishedCard story={story} key={story.id} />
+      ))}
+    </div>
+  );
+}
+export function Paging({
+  result,
+  href,
+  query,
+}: {
+  result: EditorialPage<unknown>;
+  href: string;
+  query?: URLSearchParams;
+}) {
+  const pageCount = Math.min(
+    250,
+    Math.max(1, Math.ceil(result.total / result.limit)),
+  );
+  if (result.page <= 1 && pageCount <= 1) return null;
+  const target = (page: number) => {
+    const params = new URLSearchParams(query);
+    params.set("page", String(page));
+    return href + "?" + params;
+  };
+  return (
+    <nav aria-label="Pagination" className="flex flex-wrap items-center gap-3">
+      <span className="ds-meta">
+        Page {result.page} of {pageCount}
+      </span>
+      {result.page > 1 && (
+        <Link href={target(result.page - 1)}>Previous page</Link>
+      )}
+      {result.page < pageCount && (
+        <Link href={target(result.page + 1)}>Next page</Link>
+      )}
+    </nav>
+  );
+}
+export function PublicDiscovery({
+  result,
+  selections,
+  values,
+  search,
+}: {
+  result: (EditorialPage<PublicCard> & { available: boolean }) | null;
+  selections: { label: string; key: string; options: PublicTopic[] }[];
+  values: URLSearchParams;
+  search: boolean;
+}) {
+  const route = search ? "/search" : "/articles";
+  const active = ["q", "category", "tag", "series"].some((key) =>
+    values.has(key),
+  );
+  return (
+    <div className="grid gap-7">
+      <PublicationHeading title={search ? "Search" : "Articles"}>
+        {search
+          ? "Find published writing by title or topic."
+          : "Browse the Blogsy publication."}
+      </PublicationHeading>
+      <form
+        action={route}
+        className="grid gap-4 rounded-lg border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-3"
+      >
+        <Field id="query" label="Search articles">
+          <SearchInput
+            id="query"
+            name="q"
+            maxLength={100}
+            defaultValue={values.get("q") ?? ""}
+            disabled={!result?.available}
+          />
+        </Field>
+        {selections.map(({ key, label, options }) => (
+          <Field id={key} label={label} key={key}>
+            <Select
+              name={key}
+              id={key}
+              defaultValue={values.get(key) ?? ""}
+              disabled={!result?.available}
+            >
+              <option value="">All</option>
+              {options.map((option) => (
+                <option key={option.slug} value={option.slug}>
+                  {option.name}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        ))}
+        <Field id="sort" label="Sort by">
+          <Select
+            id="sort"
+            name="sort"
+            defaultValue={values.get("sort") ?? ""}
+            disabled={!result?.available}
+          >
+            <option value="">Default order</option>
+            <option value="latest">Newest first</option>
+            <option value="oldest">Oldest first</option>
+            <option value="updated">Recently updated</option>
+            <option value="relevance">Relevance</option>
+          </Select>
+        </Field>
+        <Button
+          type="submit"
+          className="self-end"
+          disabled={!result?.available}
+        >
+          {search ? "Search" : "Apply"}
+        </Button>
+      </form>
+      {!result ? (
+        <PublicationUnavailable route={route} />
+      ) : !result.available && search ? (
+        <EmptyState title="Search is unavailable">
+          Search is unavailable until publication storage is configured.
+        </EmptyState>
+      ) : search && !active ? (
+        <EmptyState title="Enter a search term">
+          Try a title, subject, or topic.
+        </EmptyState>
+      ) : !result.items.length ? (
+        <EmptyState
+          title={active ? "No matching articles" : "No articles published yet"}
+          action={active ? <Link href={route}>Clear filters</Link> : undefined}
+        >
+          {active
+            ? "Try a different search or filter."
+            : "New articles will appear here."}
+        </EmptyState>
+      ) : (
+        <>
+          <CardGrid items={result.items} />
+          <Paging result={result} href={route} query={values} />
+        </>
+      )}
+    </div>
+  );
+}
+export function PublicReading({
+  article,
+  url,
+}: {
+  article: PublicArticle;
+  url: string;
+}) {
+  return (
+    <div className="mx-auto grid max-w-[var(--article-width)] gap-8">
+      <article id="reading-article" className="grid min-w-0 gap-6">
+        <header className="grid min-w-0 gap-4">
+          {article.category && (
+            <Link
+              className="ds-label underline"
+              href={"/categories/" + article.category.slug}
+            >
+              {article.category.name}
+            </Link>
+          )}
+          <h1 className="ds-article-title break-words">{article.title}</h1>
+          {article.subtitle && (
+            <p className="ds-editorial-heading">{article.subtitle}</p>
+          )}
+          {article.excerpt && (
+            <p className="ds-ui text-muted-foreground">{article.excerpt}</p>
+          )}
+          <p className="ds-support">By {article.author}</p>
+          <ArticleMetadata
+            date={date(article.publishedAt)}
+            dateIso={article.publishedAt}
+            minutes={article.minutes}
+          />
+          {date(article.updatedAt) !== date(article.publishedAt) && (
+            <p className="ds-meta">
+              Updated{" "}
+              <time dateTime={article.updatedAt}>
+                {date(article.updatedAt)}
+              </time>
+            </p>
+          )}
+          {article.series && (
+            <Link
+              className="ds-label underline"
+              href={"/series/" + article.series.slug}
+            >
+              Series · {article.series.name}
+            </Link>
+          )}
+        </header>
+        {article.cover && (
+          <Image
+            unoptimized
+            preload
+            {...article.cover}
+            width={1200}
+            height={675}
+            className="h-auto w-full rounded-lg"
+          />
+        )}
+        <ReadingControls url={url} />
+        {article.headings.some((heading) => heading.text) && (
+          <Contents
+            items={article.headings
+              .filter((heading) => heading.text)
+              .map((heading) => ({ id: heading.id, label: heading.text }))}
+          />
+        )}
+        <EditorialProse>
+          <div
+            className="draft-prose"
+            dangerouslySetInnerHTML={{ __html: article.html }}
+          />
+        </EditorialProse>
+        {!!article.tags.length && (
+          <nav aria-label="Tags" className="flex flex-wrap gap-3">
+            {article.tags.map((tag) => (
+              <Link
+                className="ds-label underline"
+                href={"/tags/" + tag.slug}
+                key={tag.slug}
+              >
+                {tag.name}
+              </Link>
+            ))}
+          </nav>
+        )}
+      </article>
+      {(article.previous || article.next) && (
+        <nav
+          aria-label="Series articles"
+          className="flex flex-wrap justify-between gap-4 border-t border-border pt-4"
+        >
+          {article.previous && (
+            <Link href={"/articles/" + article.previous.slug}>
+              Previous · {article.previous.title}
+            </Link>
+          )}
+          {article.next && (
+            <Link href={"/articles/" + article.next.slug}>
+              Next · {article.next.title}
+            </Link>
+          )}
+        </nav>
+      )}
+      {!!article.items.length && (
+        <section className="grid gap-4">
+          <h2 className="ds-editorial-heading">Related articles</h2>
+          <CardGrid items={article.items} />
+        </section>
+      )}
+    </div>
+  );
+}

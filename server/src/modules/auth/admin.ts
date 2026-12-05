@@ -57,19 +57,61 @@ export async function acceptedTotp(
   return result.valid && "timeStep" in result ? result.timeStep : null;
 }
 
+const eligible = {
+  role: "ADMIN" as const,
+  status: "ACTIVE" as const,
+  emailVerifiedAt: { $type: "date" as const },
+  deletedAt: { $exists: false },
+};
+const version = (user: User) => user.mfa?.version ?? 0;
+const versionFilter = (user: User) => ({
+  _id: user._id,
+  ...eligible,
+  authVersion: user.authVersion,
+  "mfa.version": version(user),
+});
+
+export async function guardAdminSession(
+  db: mongo.Db,
+  actor: Current,
+  session: mongo.ClientSession,
+) {
+  const { users, sessions } = authCollections(db);
+  const user = await users.findOneAndUpdate(
+    { ...versionFilter(actor.user), "mfa.enabledAt": { $type: "date" } },
+    { $currentDate: { updatedAt: true } },
+    { session, returnDocument: "after" },
+  );
+  if (!user) return null;
+  const live = await sessions.updateOne(
+    {
+      _id: actor.session._id,
+      userId: user._id,
+      assurance: "MFA",
+      authVersion: user.authVersion,
+      enrollmentVersion: version(user),
+      revokedAt: { $exists: false },
+      $expr: {
+        $and: [
+          { $gt: ["$idleExpiresAt", "$$NOW"] },
+          { $gt: ["$absoluteExpiresAt", "$$NOW"] },
+        ],
+      },
+    },
+    { $currentDate: { updatedAt: true } },
+    { session },
+  );
+  if (!live.matchedCount) return null;
+  return user;
+}
+
 export function administrator(
   db: mongo.Db,
   client: mongo.MongoClient,
   settings: AuthSettings,
 ) {
-  const { users, sessions, tokens, recoveryCodes } = authCollections(db);
+  const { users, tokens, recoveryCodes } = authCollections(db);
   const auth = createAuthService(db, client, settings);
-  const eligible = {
-    role: "ADMIN" as const,
-    status: "ACTIVE" as const,
-    emailVerifiedAt: { $type: "date" as const },
-    deletedAt: { $exists: false },
-  };
   const secureKey = () => {
     if (!settings.totp)
       throw new AccountError(
@@ -79,13 +121,6 @@ export function administrator(
       );
     return settings.totp;
   };
-  const version = (user: User) => user.mfa?.version ?? 0;
-  const versionFilter = (user: User) => ({
-    _id: user._id,
-    ...eligible,
-    authVersion: user.authVersion,
-    "mfa.version": version(user),
-  });
   const opened = (credentials: Restricted) => {
     if (!validToken(credentials.raw) || !validToken(credentials.browser))
       throw phaseError();
@@ -138,31 +173,8 @@ export function administrator(
     return { user, record, criteria };
   }
   async function guard(actor: Current, session: mongo.ClientSession) {
-    const user = await users.findOneAndUpdate(
-      { ...versionFilter(actor.user), "mfa.enabledAt": { $type: "date" } },
-      { $currentDate: { updatedAt: true } },
-      { session, returnDocument: "after" },
-    );
+    const user = await guardAdminSession(db, actor, session);
     if (!user) throw proofError();
-    const live = await sessions.updateOne(
-      {
-        _id: actor.session._id,
-        userId: user._id,
-        assurance: "MFA",
-        authVersion: user.authVersion,
-        enrollmentVersion: version(user),
-        revokedAt: { $exists: false },
-        $expr: {
-          $and: [
-            { $gt: ["$idleExpiresAt", "$$NOW"] },
-            { $gt: ["$absoluteExpiresAt", "$$NOW"] },
-          ],
-        },
-      },
-      { $currentDate: { updatedAt: true } },
-      { session },
-    );
-    if (!live.matchedCount) throw proofError();
     return user;
   }
   function activeSecret(user: User) {

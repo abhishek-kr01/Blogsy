@@ -82,7 +82,7 @@ Render always-on Node.js web service
   Bounded MongoDB job processor -> same application services
           |
           +-- MongoDB Atlas
-          +-- Cloudflare R2 (private and public asset storage)
+          +-- Cloudflare R2 (private asset storage)
           +-- Google OIDC
           +-- Resend
           +-- Gemini
@@ -206,11 +206,11 @@ DATA-T02: Use atomic updates and transactions for publication, consent-sensitive
 
 ## 11. Media — Cloudflare R2
 
-MED-T01: R2 is S3-compatible object storage, not an image transformation service. Use AWS SDK v3 configured for R2; Sharp for bounded decode/re-encode, dimensions/metadata handling and responsive derivatives (proposed). Keep original if required for editorial reuse, but strip sensitive metadata from public derivatives. Do not add Cloudflare Workers or paid image transformation unless necessary. R2 private bucket for drafts/quarantine; public published derivative bucket behind configured media domain. For local dev use isolated test buckets or mock storage. No reuse of V1 ImageKit data. [R3–R5]
+MED-T01: R2 is S3-compatible object storage, not an image transformation service. Use AWS SDK v3 configured for R2; Sharp for bounded decode/re-encode, dimensions/metadata handling and responsive derivatives (proposed). Keep original if required for editorial reuse, but strip sensitive metadata from public derivatives. Do not add Cloudflare Workers or paid image transformation unless necessary. The initial release uses a private R2 bucket for originals, quarantine and derivatives. The application serves published derivatives through the live-visibility gate. A separate public bucket, CDN promotion and retraction are deferred until observed traffic, cost or performance justify them. For local dev use isolated test buckets or mock storage. No reuse of V1 ImageKit data. [R3–R5]
 
 MED-T02: Authenticate/authorize before accepting upload. Proposed limits 10 MB article image, 2 MB avatar; JPEG, PNG, WebP, AVIF only; validate bytes and decoded dimensions/pixel count; cap memory/concurrency and reject malicious files, SVG and executable payloads. Generate random immutable object keys, do not trust original filename. Start with bounded server upload to private storage to simplify validation; optional presigned PUT only if justified, with server-side post-upload verification before use. Private preview through authenticated endpoint or short-lived signed GET; signed URLs are bearer credentials and not logged. Presigned URLs use R2 S3 endpoint, not public custom domain. [R4]
 
-MED-T03: On publication prepare public derivatives only for authorized published assets; ensure failure does not make article live with missing assets. Use immutable URLs and public references, record asset state and reconcile partial external side effects. Protect private drafts from public access even if guessed. Public images already released cannot be guaranteed to disappear from third-party caches or copies; remove/revoke origin and purge controlled caches where appropriate. Safe delete checks live, draft, scheduled and protected revision references; orphan cleanup after grace period and retry. Avatar/public identity exposure follows approved privacy policy. Validate Next image remote hosts, avoid arbitrary remote fetch and double optimization. Limit upload/download sizes and provider costs.
+MED-T03: Before publication verify the required private derivatives; failure must leave the previous live state intact. Use stable application URLs and authorize every public derivative response against committed live references. Apply no-store to visibility-dependent responses, and reconcile partial private storage effects. Protect private drafts from public access even if guessed. Public images already released cannot be guaranteed to disappear from third-party caches or copies; remove/revoke origin and purge controlled caches where appropriate. Safe delete checks live, draft, scheduled and protected revision references; orphan cleanup after grace period and retry. Avatar/public identity exposure follows approved privacy policy. Validate Next image remote hosts, avoid arbitrary remote fetch and double optimization. Limit upload/download sizes and provider costs.
 
 ## 12. Community, library, feedback and privacy
 
@@ -255,7 +255,7 @@ The owner's selected wording is **shared development and production resources**.
 | Git | `dev`, local runs | `main` approved release only |
 | Atlas | same cluster, `blogsy_v2_dev`, scoped DB user | fresh `blogsy_v2_prod`, different scoped user |
 | Tests | ephemeral/local replica set or dedicated test DB; guarded cleanup | never test destructively on production |
-| R2 | isolated private/public dev buckets, dev tokens | isolated prod buckets, prod tokens; production domain only |
+| R2 | isolated private dev bucket, scoped dev tokens | isolated private prod bucket, scoped prod tokens |
 | Resend | same account, mock/sink/test allowlist | verified sender and real eligible subscribers |
 | Gemini | same billing project if desired, separate/restricted key and quota | server-only prod key and quota |
 | Google | dev OAuth client/callback | prod OAuth client/callback |
@@ -263,7 +263,7 @@ The owner's selected wording is **shared development and production resources**.
 | Render | local development; preview only if budget permits | one always-on service |
 | V1 | untouched; preserved configuration/backup | separate V1 data retained for rollback |
 
-ENV-T01: Fail startup for missing critical env variables. Proposed variables: `NODE_ENV`, `APP_ENV`, `APP_ORIGIN`, `PORT`, `MONGODB_URI`, `MONGODB_DB`, session/CSRF/token encryption keys, `TOTP_ENCRYPTION_KEY`, Google client ID/secret, R2 account/endpoint/bucket/key/secret/public media origin, Resend key/from/webhook secret, Gemini key/model/limits, optional Turnstile keys, log level, job settings and test email allowlist. Exact schema in SDD and `.env.example`, no real credentials. Destructive scripts must verify target database and require explicit confirmation, never run production seeds automatically. Shared provider quotas and cluster outages are correlated risks; monitor and limit dev usage. Production cannot read or mutate dev by default.
+ENV-T01: Fail startup for missing critical env variables. Proposed variables: `NODE_ENV`, `APP_ENV`, `APP_ORIGIN`, `PORT`, `MONGODB_URI`, `MONGODB_DB`, session/CSRF/token encryption keys, `TOTP_ENCRYPTION_KEY`, Google client ID/secret, R2 account, endpoint, private bucket, key and secret, Resend key/from/webhook secret, Gemini key/model/limits, optional Turnstile keys, log level, job settings and test email allowlist. Exact schema in SDD and `.env.example`, no real credentials. Destructive scripts must verify target database and require explicit confirmation, never run production seeds automatically. Shared provider quotas and cluster outages are correlated risks; monitor and limit dev usage. Production cannot read or mutate dev by default.
 
 ## 18. Hosting, operations, release and recovery
 

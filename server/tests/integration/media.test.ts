@@ -17,6 +17,7 @@ import { createAuthService } from "../../src/modules/auth/service.ts";
 import { loadAuthSettings } from "../../src/modules/auth/settings.ts";
 import { authCollections, migrateAuth } from "../../src/modules/auth/store.ts";
 import { editorial } from "../../src/modules/editorial/service.ts";
+import { publicHttp } from "../../src/modules/editorial/public-http.ts";
 import {
   migrateEditorial,
   editorialCollections,
@@ -130,6 +131,12 @@ beforeAll(async () => {
       secure: true,
       media,
     }),
+    publication: publicHttp({
+      database: async () => ({ db }),
+      origin,
+      configured: true,
+      media,
+    }),
     render: (_req, res) => {
       res.sendStatus(404);
     },
@@ -149,7 +156,7 @@ afterAll(async () => {
 });
 
 async function mutation(
-  method: "post" | "patch" | "delete",
+  method: "post" | "patch" | "delete" | "put",
   path: string,
   identity: string,
 ) {
@@ -186,7 +193,7 @@ const get = (path: string, cookie = adminCookie) =>
     .get("/api/v1" + path)
     .set("Cookie", cookie);
 async function json(
-  method: "post" | "patch" | "delete",
+  method: "post" | "patch" | "delete" | "put",
   path: string,
   body = {},
   cookie = adminCookie,
@@ -570,6 +577,329 @@ it("prevents an in-flight avatar from resurrecting a deleted reader", async () =
   }
   expect((await pending).status).toBe(401);
 });
+
+async function publicationDraft(
+  slug: string,
+  choices: {
+    categoryId?: string;
+    tagIds?: string[];
+    seriesId?: string;
+    coverAssetId?: string;
+  } = {},
+) {
+  const created = (await json("post", "/admin/articles")).body.data;
+  const saved = await json("patch", "/admin/articles/" + created.id, {
+    expectedDraftVersion: 1,
+    draft: {
+      ...created.draft,
+      ...choices,
+      coverAlt: choices.coverAssetId ? "Publication test image" : "",
+      title: "Publication " + slug,
+      slug,
+      excerpt: "Synthetic quasar discovery",
+      editorJson: {
+        type: "doc",
+        content: [
+          {
+            type: "heading",
+            attrs: { level: 2 },
+            content: [{ type: "text", text: "Quasar article heading" }],
+          },
+          {
+            type: "paragraph",
+            content: [{ type: "text", text: "Synthetic public reading." }],
+          },
+        ],
+      },
+    },
+  });
+  expect(saved.status).toBe(200);
+  return saved.body.data;
+}
+const publicGet = (path: string) => get(path, "");
+const publish = (
+  row: { id: string; draftVersion: number },
+  key = randomBytes(16).toString("hex"),
+  identity = adminCookie,
+) =>
+  json(
+    "post",
+    "/admin/articles/" + row.id + "/publish",
+    { expectedDraftVersion: row.draftVersion, requestKey: key, confirm: true },
+    identity,
+  );
+const withdraw = (
+  row: { id: string; draftVersion: number },
+  generation: number,
+) =>
+  json("post", "/admin/articles/" + row.id + "/unpublish", {
+    expectedDraftVersion: row.draftVersion,
+    expectedGeneration: generation,
+    confirm: true,
+  });
+
+it("commits idempotent live snapshots, isolates working edits and withdraws aliases, indexes and feeds", async () => {
+  const category = (
+    await json("post", "/admin/categories", {
+      name: "Quasar category",
+      slug: "quasar-category",
+    })
+  ).body.data;
+  const tag = (
+    await json("post", "/admin/tags", {
+      name: "Quasar tag",
+      slug: "quasar-tag",
+    })
+  ).body.data;
+  const group = (
+    await json("post", "/admin/series", {
+      name: "Quasar series",
+      slug: "quasar-series",
+    })
+  ).body.data;
+  const invalid = await publicationDraft("quasar-invalid");
+  const failure = await publish(invalid);
+  expect(failure.status).toBe(422);
+  expect(failure.body.error.details).toContainEqual(
+    expect.objectContaining({ field: "categoryId" }),
+  );
+  const row = await publicationDraft("quasar-first", {
+    categoryId: category.id,
+    tagIds: [tag.id],
+    seriesId: group.id,
+  });
+  expect((await publish(row, undefined, partial)).status).toBe(401);
+  expect((await publicGet("/articles/quasar-first")).status).toBe(404);
+  const key = randomBytes(16).toString("hex");
+  const results = await Promise.all([publish(row, key), publish(row, key)]);
+  expect(results.map((item) => item.status)).toEqual([200, 200]);
+  const first = results[0]!.body.data;
+  expect(results[1]!.body.data).toEqual(first);
+  expect(
+    (await publicGet("/articles/quasar-first")).body.data.article.title,
+  ).toBe("Publication quasar-first");
+  expect(
+    (
+      await publicGet(
+        "/articles?category=quasar-category&tag=quasar-tag&q=quasar",
+      )
+    ).body.data.total,
+  ).toBe(1);
+  expect(
+    (
+      await publicGet(
+        "/articles?category=quasar-category&tag=quasar-tag&q=quasar",
+      )
+    ).headers["cache-control"],
+  ).toBe("no-store");
+  const second = await publicationDraft("quasar-second", {
+    categoryId: category.id,
+    seriesId: group.id,
+  });
+  expect((await publish(second)).status).toBe(200);
+  const currentOrder = (await get("/admin/series/" + group.id + "/order")).body
+    .data.orderVersion;
+  expect(
+    (
+      await json("put", "/admin/series/" + group.id + "/order", {
+        expectedOrderVersion: currentOrder,
+        articleIds: [second.id, row.id],
+      })
+    ).status,
+  ).toBe(200);
+  expect(
+    (
+      await json("put", "/admin/series/" + group.id + "/order", {
+        expectedOrderVersion: currentOrder,
+        articleIds: [row.id, second.id],
+      })
+    ).status,
+  ).toBe(409);
+  expect(
+    (await publicGet("/series/quasar-series")).body.data.items.map(
+      (item: { id: string }) => item.id,
+    ),
+  ).toEqual([second.id, row.id]);
+  expect(
+    (await publicGet("/articles/" + row.id + "/related")).body.data.previous.id,
+  ).toBe(second.id);
+  const revised = await json("patch", "/admin/articles/" + row.id, {
+    expectedDraftVersion: row.draftVersion,
+    draft: {
+      ...row.draft,
+      title: "New private title",
+      slug: "quasar-final",
+      tagIds: [],
+    },
+  });
+  expect(revised.status).toBe(200);
+  expect((await publicGet("/articles/quasar-final")).status).toBe(404);
+  expect((await publicGet("/tags/quasar-tag")).body.data.total).toBe(1);
+  expect((await publish(revised.body.data, key)).status).toBe(409);
+  const updated = await publish(revised.body.data);
+  expect(updated.status).toBe(200);
+  expect(updated.body.data.publishedAt).toBe(first.publishedAt);
+  expect(
+    (await request(app).get("/articles/quasar-first")).headers.location,
+  ).toBe("/articles/quasar-final");
+  expect((await request(app).get("/articles/quasar-first")).status).toBe(308);
+  expect((await publicGet("/tags/quasar-tag")).body.data.total).toBe(0);
+  expect((await request(app).get("/sitemap.xml")).text).toContain(
+    "quasar-final",
+  );
+  expect((await request(app).get("/rss.xml")).text).toContain(
+    "New private title",
+  );
+  expect(
+    (await withdraw(revised.body.data, updated.body.data.generation)).status,
+  ).toBe(200);
+  for (const slug of ["quasar-first", "quasar-final"])
+    expect((await publicGet("/articles/" + slug)).status).toBe(404);
+  expect((await request(app).get("/articles/quasar-first")).status).toBe(404);
+  expect((await publicGet("/articles?q=private")).body.data.total).toBe(0);
+  expect((await request(app).get("/rss.xml")).text).not.toContain(
+    "New private title",
+  );
+  expect((await request(app).get("/sitemap.xml")).text).not.toContain(
+    "quasar-final",
+  );
+  const stored = editorialCollections(db);
+  expect(
+    await stored.revisions.countDocuments({
+      articleId: new mongo.ObjectId(row.id),
+      source: "PUBLISH",
+    }),
+  ).toBe(2);
+}, 25_000);
+
+it("keeps the previous live article when private derivative verification fails", async () => {
+  const category = (
+    await json("post", "/admin/categories", {
+      name: "Validation",
+      slug: "publication-validation",
+    })
+  ).body.data;
+  const asset = (await upload(adminCookie)).body.data;
+  const row = await publicationDraft("published-before-media", {
+    categoryId: category.id,
+  });
+  const first = await publish(row);
+  expect(first.status).toBe(200);
+  const saved = (
+    await json("patch", "/admin/articles/" + row.id, {
+      expectedDraftVersion: row.draftVersion,
+      draft: {
+        ...row.draft,
+        title: "Unverified image update",
+        coverAssetId: asset.id,
+        coverAlt: "Safe description",
+      },
+    })
+  ).body.data;
+  const stored = (await mediaCollections(db).assets.findOne({
+    _id: new mongo.ObjectId(asset.id),
+  }))!;
+  await fixture.seal(stored.derivatives[0]!.key, AbortSignal.timeout(1000));
+  expect((await publish(saved)).status).toBe(503);
+  const live = await publicGet("/articles/published-before-media");
+  expect(live.body.data.article.title).toBe(row.draft.title);
+  expect((await publicGet("/media/" + asset.id + "/default")).status).toBe(404);
+}, 15_000);
+
+it("serves only current live derivatives and preserves shared assets on withdrawal", async () => {
+  const category = (
+    await json("post", "/admin/categories", {
+      name: "Visibility",
+      slug: "publication-visibility",
+    })
+  ).body.data;
+  const asset = (await upload(adminCookie)).body.data;
+  const row = await publicationDraft("shared-live-media", {
+    categoryId: category.id,
+    coverAssetId: asset.id,
+  });
+  const other = await publicationDraft("other-live-media", {
+    categoryId: category.id,
+    coverAssetId: asset.id,
+  });
+  const mediaPath = "/media/" + asset.id + "/480";
+  expect((await publicGet(mediaPath)).status).toBe(404);
+  const committed = await publish(row);
+  expect(committed.status).toBe(200);
+  const gate = await publicGet(mediaPath);
+  expect(gate.status).toBe(200);
+  expect(gate.headers["cache-control"]).toBe("no-store");
+  expect(gate.headers.location).toBeUndefined();
+  expect(gate.headers["content-type"]).toBe("image/webp");
+  expect((await publicGet("/media/" + asset.id + "/source")).status).toBe(404);
+  expect((await publicGet("/media/" + asset.id + "/111")).status).toBe(404);
+  const second = await publish(other);
+  expect(second.status).toBe(200);
+  expect((await withdraw(row, committed.body.data.generation)).status).toBe(
+    200,
+  );
+  expect((await publicGet(mediaPath)).status).toBe(200);
+  expect((await withdraw(other, second.body.data.generation)).status).toBe(200);
+  expect((await publicGet(mediaPath)).status).toBe(404);
+  expect(
+    (await get("/admin/media/" + asset.id + "/private?variant=480")).status,
+  ).toBe(200);
+}, 15_000);
+
+it("protects referenced taxonomy and releases only unused private slug reservations", async () => {
+  const definition = { name: "Retained taxonomy", slug: "retained-taxonomy" };
+  const category = (await json("post", "/admin/categories", definition)).body
+    .data;
+  const row = await publicationDraft("retained-private-slug", {
+    categoryId: category.id,
+  });
+  const categoryPath = "/admin/categories/" + category.id;
+  const articlePath = "/admin/articles/" + row.id;
+  expect(
+    (await json("patch", categoryPath, { ...definition, active: false }))
+      .status,
+  ).toBe(409);
+  expect(
+    (
+      await json("post", articlePath + "/checkpoint", {
+        expectedDraftVersion: row.draftVersion,
+      })
+    ).status,
+  ).toBe(201);
+  const changed = await json("patch", articlePath, {
+    expectedDraftVersion: row.draftVersion,
+    draft: { ...row.draft, slug: "unused-intermediate", categoryId: null },
+  });
+  expect(changed.status).toBe(200);
+  expect(
+    (await json("patch", categoryPath, { ...definition, active: false }))
+      .status,
+  ).toBe(409);
+  const pending = changed.body.data;
+  expect(
+    (
+      await json("patch", articlePath, {
+        expectedDraftVersion: pending.draftVersion,
+        draft: { ...pending.draft, slug: "final-private-slug" },
+      })
+    ).status,
+  ).toBe(200);
+  const { slugs } = editorialCollections(db);
+  expect(await slugs.findOne({ slug: "retained-private-slug" })).toMatchObject({
+    kind: "RESERVED",
+  });
+  expect(await slugs.findOne({ slug: "unused-intermediate" })).toBeNull();
+  const another = await publicationDraft("unrelated-draft");
+  expect(
+    (
+      await json("patch", "/admin/articles/" + another.id, {
+        expectedDraftVersion: another.draftVersion,
+        draft: { ...another.draft, slug: "retained-private-slug" },
+      })
+    ).status,
+  ).toBe(409);
+  expect((await publicGet("/articles/retained-private-slug")).status).toBe(404);
+}, 15_000);
 
 it("fails closed for unavailable assets, missing preview references and revoked owners", async () => {
   const asset = (await upload(adminCookie)).body.data;

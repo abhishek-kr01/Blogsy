@@ -18,10 +18,6 @@ const configuration = z.object({
     .string()
     .regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/)
     .optional(),
-  R2_PUBLIC_BUCKET: z
-    .string()
-    .regex(/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/)
-    .optional(),
   MEDIA_PROVIDER_TIMEOUT_MS: z.coerce
     .number()
     .int()
@@ -69,7 +65,6 @@ export function mediaSettings(source: NodeJS.ProcessEnv) {
     R2_ACCESS_KEY_ID: accessKeyId,
     R2_SECRET_ACCESS_KEY: secretAccessKey,
     R2_PRIVATE_BUCKET: bucket,
-    R2_PUBLIC_BUCKET: publicBucket,
     MEDIA_PROVIDER_TIMEOUT_MS: timeout,
     MEDIA_CONCURRENCY: concurrency,
   } = parsed.data;
@@ -80,8 +75,6 @@ export function mediaSettings(source: NodeJS.ProcessEnv) {
     throw new Error(
       "Configure all four private R2 settings or leave them empty.",
     );
-  if (bucket && bucket === publicBucket)
-    throw new Error("Private and public R2 buckets must differ.");
 
   const client =
     account && accessKeyId && secretAccessKey && bucket

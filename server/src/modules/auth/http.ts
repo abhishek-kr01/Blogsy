@@ -35,6 +35,7 @@ import { AccountError, accountService, recentProof } from "./account.ts";
 import { createGoogleProvider, googleService } from "./google.ts";
 import type { GoogleProvider } from "./google.ts";
 import { editorial } from "../editorial/service.ts";
+import { publication } from "../editorial/publication.ts";
 import {
   mediaCapacity,
   mediaService,
@@ -261,7 +262,7 @@ export function authRouter({
       request: Request,
       response: Response,
     ) => Promise<unknown>,
-    method: "post" | "patch" | "delete" = "post",
+    method: "post" | "patch" | "delete" | "put" = "post",
     body: boolean | "multipart" = false,
   ) {
     router[method](
@@ -750,6 +751,85 @@ export function authRouter({
   );
   router.get("/me/avatar/:id", noStore, (request, response) =>
     serveImage(request, response, true),
+  );
+  async function publishFor(context: Context, request: Request) {
+    return publication(
+      context.db,
+      context.client,
+      await owner(context, request),
+      media,
+    );
+  }
+  const operationKey = z.string().regex(/^[A-Za-z0-9_-]{16,128}$/);
+  mutation(
+    "/admin/articles/:id/publish",
+    z
+      .object({
+        expectedDraftVersion: draftVersion,
+        revisionId: objectId.optional(),
+        requestKey: operationKey,
+        confirm: z.literal(true),
+      })
+      .strict(),
+    async (input, context, request, response) =>
+      success(
+        response,
+        await (
+          await publishFor(context, request)
+        ).publish(editorialId(request), input),
+      ),
+  );
+  mutation(
+    "/admin/articles/:id/unpublish",
+    z
+      .object({
+        expectedDraftVersion: draftVersion,
+        expectedGeneration: z.number().int().nonnegative(),
+        confirm: z.literal(true),
+      })
+      .strict(),
+    async (input, context, request, response) =>
+      success(
+        response,
+        await (
+          await publishFor(context, request)
+        ).unpublish(
+          editorialId(request),
+          input.expectedDraftVersion,
+          input.expectedGeneration,
+        ),
+      ),
+  );
+  router.get("/admin/series/:id/order", noStore, async (request, response) => {
+    const context = await database();
+    if (!context) return unavailable(response);
+    return success(
+      response,
+      await (
+        await publishFor(context, request)
+      ).seriesOrder(editorialId(request)),
+    );
+  });
+  mutation(
+    "/admin/series/:id/order",
+    z
+      .object({
+        expectedOrderVersion: z.number().int().nonnegative(),
+        articleIds: z.array(objectId).max(500),
+      })
+      .strict(),
+    async (input, context, request, response) =>
+      success(
+        response,
+        await (
+          await publishFor(context, request)
+        ).reorder(
+          editorialId(request),
+          input.expectedOrderVersion,
+          input.articleIds.map((id) => new mongo.ObjectId(id)),
+        ),
+      ),
+    "put",
   );
   editorialGet("/admin/articles", (articles, request) =>
     articles.list(query(articleQuery, request)),
@@ -1331,7 +1411,13 @@ export function authRouter({
 
   const errors: ErrorRequestHandler = (error, _request, response, next) => {
     if (error instanceof AccountError) {
-      sendError(response, error.status, error.code, error.message);
+      sendError(
+        response,
+        error.status,
+        error.code,
+        error.message,
+        error.details,
+      );
       return;
     }
     if (error instanceof PasswordCapacityError) {

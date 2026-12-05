@@ -17,6 +17,7 @@ const [
   { migrateEditorial },
   { migrateMedia },
   { mediaSettings },
+  { publicHttp },
 ] = await Promise.all([
   import("./app.ts"),
   import("./config/database.ts"),
@@ -27,6 +28,7 @@ const [
   import("./modules/editorial/store.ts"),
   import("./modules/media/store.ts"),
   import("./modules/media/storage.ts"),
+  import("./modules/editorial/public-http.ts"),
 ]);
 const media = mediaSettings(process.env);
 if (
@@ -46,6 +48,8 @@ const authSettings = loadAuthSettings(
   !!env.mongoUri,
 );
 process.env.BLOGSY_INTERNAL_PORT = String(env.port);
+process.env.BLOGSY_CANONICAL_ORIGIN = env.origin;
+process.env.BLOGSY_PUBLIC_CONFIGURED = env.mongoUri ? "1" : "0";
 process.env.BLOGSY_ADMIN_ENABLED = authSettings.totp ? "1" : "0";
 Object.assign(process.env, { NODE_ENV: dev ? "development" : "production" });
 // This process owns signal handling for both frameworks and the listener.
@@ -156,6 +160,12 @@ try {
     logger,
     trustProxyHops: env.trustProxyHops,
     isReady: async () => authReady && (await database.isReady()),
+    publication: publicHttp({
+      database: authDatabase,
+      configured: !!env.mongoUri,
+      origin: env.origin,
+      media,
+    }),
     auth: authRouter({
       database: authDatabase,
       origin: env.origin,

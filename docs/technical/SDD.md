@@ -26,7 +26,7 @@ Blogsy is an independent, single-author publication: all published content is pu
 | D03 | Opaque hashed sessions, Google OIDC for readers, password + TOTP for admin | TD-03/04 |
 | D04 | Tiptap OSS JSON, server-generated safe HTML, independent working/live/scheduled versions | TD-05/11 |
 | D05 | MongoDB durable jobs, at-least-once and idempotent effects | TD-06 |
-| D06 | R2 private originals + public immutable derivatives, Sharp, S3 SDK | TD-07, TRD §11 |
+| D06 | Private R2 originals and immutable derivatives, application-controlled public delivery, Sharp, S3 SDK | TD-07, TRD §11 |
 | D07 | Resend + React Email; manual campaigns; Gemini direct SDK for editorial tasks | TD-08/09 |
 | D08 | npm workspaces client/server/shared | TD-10 |
 | D09 | One category, unique tags, at most one ordered series; first-comment approval; private opt-in history | TD-12/13 |
@@ -161,7 +161,7 @@ Use a single live projection per article, updated with live pointer in one trans
 | `mediaAssets` | uploaderId, purpose ARTICLE/AVATAR/BRAND, originalName(display only), mime, bytes, width,height, checksum, privateKey, derivatives[{variant,key,width,height,bytes}], publicDerivatives[], status PROCESSING/READY/FAILED/DELETING/DELETED, defaultAlt?,caption?, lastError?, orphanSince?, referenceVersion | U(privateKey); (purpose,status,-createdAt); (status,orphanSince); derivative keys immutable and asset-owned |
 | `mediaReferences` | assetId, ownerType DRAFT/REVISION/PROFILE/SETTINGS/SERIES, ownerId, fieldKey | U(assetId,ownerType,ownerId,fieldKey); (ownerType,ownerId); (assetId); all protected revision references maintained |
 
-Only authenticated upload endpoints; admin article/brand uploads require MFA, readers only own avatar. Asset delete is conditional on no references and status READY; mark DELETING transactionally before external delete. All reference creators must check and write a guard field on the asset in the same transaction to conflict with deletion; reference count is derived/reconciled, not a sole authority. Publication prepares and verifies private derivatives before making live revision visible; public promotion follows commit with a gated fallback. Private assets use authenticated delivery or short signed GET; Next optimizer must not leak private signed URLs into public cache. Reader avatar is publicly displayed only as part of approved public profile attribution; explicit UI disclosure. On account deletion remove profile reference and safely clean unreferenced assets.
+Only authenticated upload endpoints; admin article/brand uploads require MFA, readers only own avatar. Asset delete is conditional on no references and status READY; mark DELETING transactionally before external delete. All reference creators must check and write a guard field on the asset in the same transaction to conflict with deletion; reference count is derived/reconciled, not a sole authority. Publication prepares and verifies private derivatives before making live revision visible; the application serves derivatives from private R2 only after checking committed live references. Private assets use authenticated delivery or short signed GET; Next optimizer must not leak private signed URLs into public cache. Reader avatar is publicly displayed only as part of approved public profile attribution; explicit UI disclosure. On account deletion remove profile reference and safely clean unreferenced assets.
 
 ### 4.4 Community and library
 
@@ -238,7 +238,7 @@ Base `/api/v1`; paths below relative to base unless stated. Actor gates: G publi
 | GET /categories, /tags, /series | G | page,limit → public taxonomy summaries |
 | GET /categories/:slug, /tags/:slug, /series/:slug | G | slug → metadata and ordered/paginated live cards |
 | GET /publication | G | public config/about/FAQ/legal/support DTO |
-| GET /media/:id/:variant | G | approved live/public-profile/brand reference required; gated private derivative or verified public CDN redirect; 404 otherwise |
+| GET /media/:id/:variant | G | approved live/public-profile/brand reference required; gated private derivative with no-store; 404 otherwise |
 | GET /articles/:id/comments | G | cursor,sort → approved roots and bounded replies; own pending via separate private API |
 | GET /comments/:id/replies | G | cursor → visible replies, authorized placeholders only |
 | POST /articles/:id/views | G | optional page-view event nonce; 204; valid live and bounded dedupe, never reading-history mutation |
@@ -452,14 +452,14 @@ sequenceDiagram
  participant D as MongoDB
  participant R as Media/R2
  A->>P: Publish selected version + request key
- P->>D: Validate snapshot and reserve operation
+ P->>D: Load saved snapshot and check request key
  P->>R: Prepare and verify private derivatives
- P->>D: Transaction recheck version/state, slug, refs, schedule guard; set live pointer + projection + audit/job
+ P->>D: Transaction recheck version/state, slug, refs and schedule guard; set live pointer and projection; write audit and operation result
  D-->>P: Committed live state
  P-->>A: Published summary
 ```
 
-Use operation idempotency via durable publish job/operation key (including article, selected revision and request key). If immediate operation is queued, return 202 + status; only report published after committed state. Public media preparation is a distinct external side effect: prepare and verify private derivatives first. Do not copy bytes into the public bucket before the publication transaction commits. Use an application-controlled live-visibility gate serving from private storage and validate its performance in M0; do not claim an atomic R2+Mongo transaction. Post-commit promotion to R2 public CDN is retryable, and gated private-origin serving keeps the live article readable during promotion. Promotion checks current live references and authorization again; withdrawal racing with a promotion requires reconciliation and cleanup. Never copy unrelated draft assets, nor schedule images before due. Already released bytes cannot be guaranteed secret. Public URLs use stable application paths redirected to CDN only after verified ready; draft routes remain authenticated. Use no-store on gated responses and stable URL strategy tested before launch. This resolves the media-preparation failure gap without a second service.
+Use operation idempotency via durable publish job/operation key (including article, selected revision and request key). If immediate operation is queued, return 202 + status; only report published after committed state. Before the MongoDB transaction, verify the required private derivatives. During the transaction, recheck asset metadata and references. R2 and MongoDB have independent failure boundaries. Stable application URLs serve the private derivative only while a valid committed live reference permits it. Use no-store, keep draft delivery authenticated, and revoke eligibility immediately upon removal of the last live reference. Copies already received by readers cannot be recalled. The initial release has no separate public bucket, CDN promotion or retraction worker. Revisit those options if measured traffic, cost or performance justify them.
 
 In transaction: verify active state, selected snapshot/asset validity and authorization, slug ownership, current generation, draft version for immediate publish, and valid taxonomy. Insert revision if needed; swap live pointer, update live summary and series membership, mark canonical/aliases, preserve firstPublishedAt and update timestamp, cancel/supersede schedule if chosen, append audit and create relevant idempotent job records. Recheck after external preparation; on conflict do not expose new revision. Slug redirects only resolve to a live current canonical. After commit no-store public queries show new data; invalidate any future caches explicitly. Old URL 308 only while target live; otherwise 404.
 
@@ -471,9 +471,9 @@ Unpublish clears live pointer/projection and live membership, preserves draft an
 
 ## 9. Media design and failure handling
 
-Proposed uploads: article 10 MB, avatar 2 MB; JPEG/PNG/WebP/AVIF only; validate decoded content, dimensions and bounded pixels (suggest 32 MP cap, benchmark Sharp memory). Auth before multipart parsing, enforce streaming bytes and timeouts, temporary files cleaned on all paths. Strip metadata, re-encode validated images, derive widths (e.g. 480/960/1600 without upscale, avatar 256), store originals/private derivatives in private R2 bucket; write random immutable keys. No SVG or arbitrary remote fetch; validate asset ownership/purpose, sanitize filenames and alt/caption. Public brand assets use explicit owner release, avatars release only approved profile attribution. Draft preview private bytes or short-lived signed GET (e.g. 5 min), no public cache or logged query parameters. R2 API endpoint signs URLs; custom media domain used for public CDN only. Avoid double optimization with Next image handling; allowlist known media origins and test accessibility alt text/captions. Use lazy loading except appropriately prioritized hero/cover.
+Proposed uploads: article 10 MB, avatar 2 MB; JPEG/PNG/WebP/AVIF only; validate decoded content, dimensions and bounded pixels (suggest 32 MP cap, benchmark Sharp memory). Auth before multipart parsing, enforce streaming bytes and timeouts, temporary files cleaned on all paths. Strip metadata, re-encode validated images, derive widths (e.g. 480/960/1600 without upscale, avatar 256), store originals/private derivatives in private R2 bucket; write random immutable keys. No SVG or arbitrary remote fetch; validate asset ownership/purpose, sanitize filenames and alt/caption. Public brand assets use explicit owner release, avatars release only approved profile attribution. Draft preview private bytes or short-lived signed GET (e.g. 5 min), no public cache or logged query parameters. R2 API endpoint signs any approved private URLs. Initial public delivery uses only the application endpoint. Avoid double optimization with Next image handling; allowlist known media origins and test accessibility alt text/captions. Use lazy loading except appropriately prioritized hero/cover.
 
-Upload stages `PROCESSING → READY/FAILED`; job reconciliation cleans partial keys, not referenced images. Reference update and deletion use transaction guard; refuse referenced delete with a safe list of referencing article IDs/titles to admin. Unreferenced grace (proposed 24h) before orphan cleanup; mark DELETING and retry external removal; never attach a deleting asset. Withdrawal revokes application visibility and schedules controlled origin/cache cleanup where no live references remain. Previously public bytes may persist in caches or copies; do not promise total revocation. Backups include private media and required manifests; restore verifies object references.
+Upload stages `PROCESSING → READY/FAILED`; job reconciliation cleans partial keys, not referenced images. Reference update and deletion use transaction guard; refuse referenced delete with a safe list of referencing article IDs/titles to admin. Unreferenced grace (proposed 24h) before orphan cleanup; mark DELETING and retry external removal; never attach a deleting asset. Withdrawal revokes application delivery when the last live reference is removed. Private bytes remain available to authorized workflows while any retained reference requires them. Previously public bytes may persist in caches or copies; do not promise total revocation. Backups include private media and required manifests; restore verifies object references.
 
 ## 10. Reader community, feedback and privacy flows
 
@@ -531,7 +531,7 @@ RUNNING with expired lease -> reclaimed with new token or terminal review
 | PROVIDER_EVENT | webhook:provider:eventId | Signed event persisted, dedupe, reconcile out-of-order; 5 attempts |
 | ANALYTICS_RECONCILE | analytics:day:runKey | Recompute bounded counters without double addition; repeatable |
 | PRUNE_REVISIONS / PURGE_ARTICLE | prune:article:runKey / purge:article:generation | Guard protected refs and lifecycle; checkpoint batches |
-| MEDIA_PROMOTE / CLEANUP | media:asset:variant:operation | Verify object key/checksum; reference guard; retry idempotently |
+| MEDIA_CLEANUP | media:asset:variant:operation | Verify object key/checksum; reference guard; retry idempotently |
 | ACCOUNT_DELETE | delete:user:authVersion | Checkpoint cleanup; no user access during deletion |
 
 Proposed retry delay min(30s × 2^(attempt-1), 30min) with jitter, lease ~60s (heartbeat ~20s, longer handler-specific if needed), max attempts generally 5. Permanent validation errors do not retry. Job lag target proposed p95 due start within 60s in healthy low-load environment; not exact-second guarantee or measured SLA. Admin sees redacted error/status, retry only safe eligible tasks, unknown external effect requires explicit reconciliation. On SIGTERM stop accepting new jobs, stop polling, drain bounded in-flight work within host grace, stop HTTP accepting requests, close pool after drain; expired lease recovers abrupt stop. Deployment overlap safe via CAS/lease, compatible migrations. Monitor queue depth, lag, dead jobs and provider quotas.
@@ -593,7 +593,7 @@ Route names are proposed screen design inputs, not final visual design. Auth rou
 
 ### 14.2 SEO, search and cache
 
-Live-only shared queries for homepage, detail, related, RSS, sitemap, metadata, taxonomy; use server-rendered title/body/headings, canonical and Open Graph, Article JSON-LD safe escaping, proper publish/update dates. Robots noindex private routes is not security; enforce auth and no-store. True 404/308 response before streaming as needed; verify in M0, not just client error page. No dynamic public cache initially to avoid withdrawal leakage; cache immutable hashed frontend assets/public derivatives, explicitly bypass shared cache for personalized or session-bearing responses. If later enabling short revalidation, prove visibility invalidation on unpublish, slug change, archive/trash and settings; no private preview cached. Related content uses same category/tags, exclude self; series order by live membership. Popular content only meaningful real view data; no fake cards.
+Live-only shared queries for homepage, detail, related, RSS, sitemap, metadata, taxonomy; use server-rendered title/body/headings, canonical and Open Graph, Article JSON-LD safe escaping, proper publish/update dates. Robots noindex private routes is not security; enforce auth and no-store. True 404/308 response before streaming as needed; verify in M0, not just client error page. No dynamic public cache initially to avoid withdrawal leakage; cache immutable hashed frontend assets; send no-store on gated derivatives, explicitly bypass shared cache for personalized or session-bearing responses. If later enabling short revalidation, prove visibility invalidation on unpublish, slug change, archive/trash and settings; no private preview cached. Related content uses same category/tags, exclude self; series order by live membership. Popular content only meaningful real view data; no fake cards.
 
 MongoDB text index only live projection title/excerpt/search text; title weighting and normalized taxonomy filters, bounded query length and page sizes, stable order by score/date/ID; no regex from raw user input. Ensure search projection removed on withdrawal, verify index plan against representative data. Atlas Search optional only after evidence; no dedicated search service. Public articles require no JS for core content; interactive actions progressive enhancement where appropriate. WCAG 2.2 AA target and p75 CWV goals LCP 2.5s, INP 200ms, CLS 0.1 (upper bounds), lab tests before actual field data, never represent targets as achieved.
 
@@ -638,7 +638,7 @@ Proposed initial rate limits subject to M0 tuning: login 5 failures/15 min per a
 | MongoDB | MONGODB_URI, MONGODB_DB |
 | Security | SESSION_DIGEST_KEY, CSRF_KEY, TOKEN_ENCRYPTION_KEY, TOTP_ENCRYPTION_KEY, RATE_LIMIT_KEY (versioned rotation strategy) |
 | Google | GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_CALLBACK_URL |
-| R2 | R2_ACCOUNT_ID, R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_PRIVATE_BUCKET, R2_PUBLIC_BUCKET, R2_PUBLIC_MEDIA_ORIGIN |
+| R2 | R2_ACCOUNT_ID, R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_PRIVATE_BUCKET |
 | Resend | RESEND_API_KEY, EMAIL_FROM, RESEND_WEBHOOK_SECRET, EMAIL_TRANSPORT, TEST_EMAIL_ALLOWLIST |
 | Gemini | GEMINI_API_KEY, GEMINI_MODEL, AI_DAILY_LIMIT, AI_TIMEOUT_MS |
 | Optional anti-abuse | TURNSTILE_SITE_KEY, TURNSTILE_SECRET_KEY |
@@ -648,7 +648,7 @@ Validate runtime config with Zod; APP_ENV dev/test/prod independent of NODE_ENV;
 
 ### 16.2 Resource isolation
 
-Shared Atlas account/cluster and service accounts may reduce overhead, but separate V1, `blogsy_v2_dev`, `blogsy_v2_test` (or ephemeral replica set), `blogsy_v2_prod` databases. Different scoped database users, separate R2 private/public buckets and tokens by environment, separate OAuth clients/callbacks and secrets. Shared Resend/Gemini billing accounts only with restricted dev keys/quotas and test allowlist; production mail sender verified. Local development, one Render always-on service for production, optional preview if budget approved. Production deploy from main only, no automatic dev deployment to live environment. Correlated quota/outage risk for shared accounts/cluster monitored; no assumption that shared provider account is free.
+Shared Atlas account/cluster and service accounts may reduce overhead, but separate V1, `blogsy_v2_dev`, `blogsy_v2_test` (or ephemeral replica set), `blogsy_v2_prod` databases. Different scoped database users, separate private R2 buckets and scoped tokens by environment, separate OAuth clients/callbacks and secrets. Shared Resend/Gemini billing accounts only with restricted dev keys/quotas and test allowlist; production mail sender verified. Local development, one Render always-on service for production, optional preview if budget approved. Production deploy from main only, no automatic dev deployment to live environment. Correlated quota/outage risk for shared accounts/cluster monitored; no assumption that shared provider account is free.
 
 ### 16.3 Deploy and recovery
 
@@ -685,7 +685,7 @@ Numerical defaults not already approved (upload dimensions, password policy, MFA
 | NOT-01–04 | §§4,10–12 | Recipient ownership, read-all, preference changes, visible-only notification, retry/dedupe |
 | NWS-01–05; SUP-01–02 | §§6,10,12 | Double opt-in, manual frozen dispatch, consent race, duplicate/unknown send, webhook forgery, unsubscribe, safe external links |
 | STD-01; ART-01–10; EDT-01 | §§4,6,8–9,14 | Draft CRUD/autosave conflicts, editor sanitizer, private preview, publish/schedule generation, archive/trash/revision restore, slugs, ideas |
-| TAX-01–03; MED-01–02 | §§4,8–9 | Unique taxonomy and live series order, referenced deletion block, malicious upload/private media, promotion/cleanup failure |
+| TAX-01–03; MED-01–02 | §§4,8–9 | Unique taxonomy and live series order, referenced deletion block, malicious upload/private media, withdrawal and cleanup failure |
 | AI-01–04 | §§6,13 | Task contracts, preview/apply, no auto-publish, quota/timeout, no private data, nonadmin denial |
 | ADM-01–02; ANA-01–03; SET-01–03; LOG-01 | §§4,6,10,14–16 | Accurate metrics, reader management, settings validation, audit redaction, no history admin view |
 | NFR-01–11 | §§2,7–16 | Security/accessibility/performance/SEO, failures/restart, strict TS, privacy, health, CI, backup restore and responsive modern browsers |

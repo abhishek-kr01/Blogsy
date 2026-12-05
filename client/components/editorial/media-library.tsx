@@ -33,16 +33,23 @@ export function ImageUpload({
   maximum,
   label = "Upload image",
   onUploaded,
+  disabled = false,
+  beginUpload,
+  endUpload,
 }: {
   endpoint: string;
   maximum: number;
   label?: string;
   onUploaded: (value: Asset) => void;
+  disabled?: boolean;
+  beginUpload?: () => boolean;
+  endUpload?: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function upload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (busy || disabled) return;
     const form = event.currentTarget;
     const data = new FormData(form);
     const file = data.get("file");
@@ -54,6 +61,7 @@ export function ImageUpload({
       setError("Choose an image up to " + maximum + " MiB.");
       return;
     }
+    if (beginUpload && !beginUpload()) return;
     setBusy(true);
     setError("");
     try {
@@ -64,6 +72,7 @@ export function ImageUpload({
       setError(authError(cause));
     } finally {
       setBusy(false);
+      endUpload?.();
     }
   }
   return (
@@ -80,7 +89,7 @@ export function ImageUpload({
           name="file"
           accept={imageTypes}
           required
-          disabled={busy}
+          disabled={busy || disabled}
         />
       </label>
       {error && <Alert tone="error" title={error} announce />}
@@ -89,7 +98,11 @@ export function ImageUpload({
           Uploading and processing image…
         </p>
       )}
-      <Button type="submit" className="justify-self-start" disabled={busy}>
+      <Button
+        type="submit"
+        className="justify-self-start"
+        disabled={busy || disabled}
+      >
         {label}
       </Button>
     </form>

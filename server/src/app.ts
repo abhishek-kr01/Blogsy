@@ -10,6 +10,7 @@ type AppOptions = {
   logger: Logger;
   render: RequestHandler;
   auth?: RequestHandler;
+  publication?: { api: RequestHandler; web: RequestHandler };
   trustProxyHops?: number;
 };
 
@@ -18,6 +19,7 @@ export function createApp({
   logger,
   render,
   auth,
+  publication,
   trustProxyHops = 0,
 }: AppOptions) {
   const app = express();
@@ -51,6 +53,7 @@ export function createApp({
   const api = express.Router();
   // Attach parsers to individual routes so signed webhooks can read raw bytes.
   if (auth) api.use(auth);
+  if (publication) api.use(publication.api);
   api.use((_request, response) => {
     sendError(response, 404, "NOT_FOUND", "API route not found.");
   });
@@ -91,6 +94,7 @@ export function createApp({
     response.set("Cache-Control", "private, no-store");
     next();
   });
+  if (publication) app.use(publication.web);
   app.use(render);
 
   const handleError: ErrorRequestHandler = (

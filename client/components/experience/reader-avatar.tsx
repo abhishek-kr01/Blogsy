@@ -1,7 +1,7 @@
 "use client";
 
 import Image from "next/image";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ImageUpload } from "@/components/editorial/media-library";
 import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/feedback";
@@ -17,6 +17,7 @@ export function ReaderAvatar({
   const [asset, setAsset] = useState(initial);
   const [unavailable, setUnavailable] = useState(false);
   const [busy, setBusy] = useState(false);
+  const pending = useRef(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const initials = name
@@ -26,10 +27,20 @@ export function ReaderAvatar({
     .map((word) => Array.from(word)[0])
     .join("")
     .toUpperCase();
-  async function remove() {
+  function begin() {
+    if (pending.current) return false;
+    pending.current = true;
     setBusy(true);
     setError("");
     setMessage("");
+    return true;
+  }
+  function end() {
+    pending.current = false;
+    setBusy(false);
+  }
+  async function remove() {
+    if (!begin()) return;
     try {
       await accountRequest("/me/avatar", "DELETE");
       setAsset(undefined);
@@ -37,7 +48,7 @@ export function ReaderAvatar({
     } catch (cause) {
       setError(authError(cause));
     } finally {
-      setBusy(false);
+      end();
     }
   }
   return (
@@ -69,6 +80,9 @@ export function ReaderAvatar({
         endpoint="/me/avatar"
         maximum={2}
         label={asset ? "Replace avatar" : "Upload avatar"}
+        disabled={busy}
+        beginUpload={begin}
+        endUpload={end}
         onUploaded={(image) => {
           setAsset(image.id);
           setUnavailable(false);

@@ -43,10 +43,17 @@ export type DraftRecord = {
   draftVersion: number;
   updatedAt: string;
   draft: DraftInput;
+  generation?: number;
+  live?: {
+    slug: string;
+    publishedAt: string;
+    updatedAt: string;
+    hasUnpublishedChanges: boolean;
+  };
 };
 export type ArticleListItem = Pick<
   DraftRecord,
-  "id" | "draftVersion" | "updatedAt"
+  "id" | "draftVersion" | "updatedAt" | "live" | "generation"
 > & {
   title: string;
   slug: string;
