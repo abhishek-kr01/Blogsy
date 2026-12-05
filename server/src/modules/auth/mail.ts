@@ -5,6 +5,7 @@ import type { mongo } from "mongoose";
 import { day, decryptToken, opaqueToken } from "./crypto.ts";
 import type { AuthSettings } from "./settings.ts";
 import { authCollections } from "./store.ts";
+import { createAuthService } from "./service.ts";
 import type { MailJob } from "./store.ts";
 
 type Message = {
@@ -114,21 +115,37 @@ async function messageFor(
   token?: string,
 ) {
   const verify = kind === "VERIFY_EMAIL";
+  const change = kind === "CHANGE_EMAIL";
   const subject = verify
     ? "Verify your Blogsy email"
     : kind === "RESET_PASSWORD"
       ? "Reset your Blogsy password"
-      : "Your Blogsy password changed";
+      : change
+        ? "Confirm your new Blogsy email"
+        : kind === "EMAIL_CHANGED"
+          ? "Your Blogsy email changed"
+          : "Your Blogsy password changed";
   const copy = verify
     ? "Confirm your email address to finish setting up your Blogsy account. The link expires in 24 hours."
     : kind === "RESET_PASSWORD"
       ? "Use the link to choose a new password. It expires in 30 minutes."
-      : "Your password was changed and your existing sessions were signed out. If you did not make this change, request a password reset.";
+      : change
+        ? "Confirm your new address within 24 hours. Until then your existing address is unchanged."
+        : kind === "EMAIL_CHANGED"
+          ? "Your Blogsy email address changed and existing sessions were signed out. If you did not request this change, contact Blogsy."
+          : "Your password was changed and your existing sessions were signed out. If you did not make this change, request a password reset.";
   const link = token
-    ? new URL(verify ? "/verify-email" : "/reset-password", origin)
+    ? new URL(
+        verify
+          ? "/verify-email"
+          : change
+            ? "/verify-email-change"
+            : "/reset-password",
+        origin,
+      )
     : null;
   if (link && token) link.hash = "token=" + token;
-  const action = verify ? "Verify email address" : "Reset password";
+  const action = verify || change ? "Verify email address" : "Reset password";
   const html = await render(
     h(
       "html",
@@ -198,8 +215,20 @@ export async function processAuthMail(
   settings: AuthSettings,
   origin: string,
   transport: MailTransport,
+  client?: mongo.MongoClient,
 ) {
-  const { jobs, users, tokens } = authCollections(db);
+  const {
+    jobs,
+    users,
+    tokens,
+    sessions,
+    identities,
+    oidc,
+    oidcDeletionGuards,
+  } = authCollections(db);
+  const jobTypes: MailJob["type"][] = client
+    ? ["MAIL_AUTH", "ACCOUNT_DELETE"]
+    : ["MAIL_AUTH"];
   const now = new Date();
   const expired = {
     $or: [
@@ -254,10 +283,36 @@ export async function processAuthMail(
     },
   );
 
+  if (client) {
+    await jobs.updateMany(
+      {
+        type: "ACCOUNT_DELETE",
+        $and: [
+          expired,
+          {
+            $or: [
+              { state: { $in: ["READY", "RETRY"] } },
+              { state: "RUNNING", leaseUntil: { $lte: now } },
+            ],
+          },
+        ],
+      },
+      {
+        $set: {
+          state: "NEEDS_REVIEW",
+          lastError: "ACCOUNT_CLEANUP_EXHAUSTED",
+          completedAt: now,
+          updatedAt: now,
+        },
+        $unset: { ...purge, expiresAt: "" },
+      },
+    );
+  }
+
   const claimToken = opaqueToken();
   const job = await jobs.findOneAndUpdate(
     {
-      type: "MAIL_AUTH",
+      type: { $in: jobTypes },
       deliverBy: { $gt: now },
       $expr: { $lt: ["$attempts", "$maxAttempts"] },
       $or: [
@@ -284,6 +339,66 @@ export async function processAuthMail(
   if (!job) return false;
 
   const fence = { _id: job._id, state: "RUNNING" as const, claimToken };
+  if (job.type === "ACCOUNT_DELETE" && client && job.deletionUserId) {
+    const userId = job.deletionUserId;
+    try {
+      await createAuthService(db, client, settings).transaction(
+        async (session) => {
+          const held = await jobs.updateOne(
+            { ...fence, $expr: { $gt: ["$leaseUntil", "$$NOW"] } },
+            {
+              $set: { ...terminal, state: "SUCCEEDED" },
+              $unset: { ...purge, deletionUserId: "", deletionGuardIds: "" },
+            },
+            { session },
+          );
+          if (!held.matchedCount) return;
+          const user = await users.findOne(
+            { _id: userId, role: "READER", status: "DELETING" },
+            { session },
+          );
+          if (!user) return;
+          for (const id of job.deletionGuardIds ?? []) {
+            await oidcDeletionGuards.updateOne(
+              { _id: id },
+              [
+                {
+                  $set: {
+                    deletedAt: "$$NOW",
+                    expiresAt: { $add: ["$$NOW", 11 * 60_000] },
+                  },
+                },
+              ],
+              { session, upsert: true },
+            );
+          }
+          await sessions.deleteMany({ userId }, { session });
+          await tokens.deleteMany({ userId }, { session });
+          await identities.deleteMany({ userId }, { session });
+          await oidc.deleteMany({ userId }, { session });
+          await jobs.updateMany(
+            { "payload.userId": userId },
+            { $set: { ...terminal, state: "CANCELLED" }, $unset: purge },
+            { session },
+          );
+          await users.deleteOne(
+            { _id: userId, status: "DELETING", role: "READER" },
+            { session },
+          );
+        },
+      );
+    } catch {
+      await jobs.updateOne(fence, {
+        $set: {
+          state: "RETRY",
+          runAt: new Date(Date.now() + 30_000 * 2 ** (job.attempts - 1)),
+          lastError: "ACCOUNT_CLEANUP_RETRY",
+        },
+        $unset: { claimToken: "", leaseUntil: "" },
+      });
+    }
+    return true;
+  }
   const payload = job.payload;
   const user =
     payload &&
@@ -298,7 +413,8 @@ export async function processAuthMail(
     (await tokens.findOne({
       _id: payload.tokenId,
       userId: payload.userId,
-      purpose: payload.kind as "VERIFY_EMAIL" | "RESET_PASSWORD",
+      purpose: payload.kind as
+        "VERIFY_EMAIL" | "RESET_PASSWORD" | "CHANGE_EMAIL",
       authVersion: user ? user.authVersion : -1,
       consumedAt: { $exists: false },
       expiresAt: { $gt: new Date() },
@@ -307,8 +423,11 @@ export async function processAuthMail(
     !user ||
     !payload ||
     (payload.kind !== "PASSWORD_CHANGED" &&
+      payload.kind !== "EMAIL_CHANGED" &&
       (!token ||
         !payload.encryptedToken ||
+        (payload.kind === "CHANGE_EMAIL" &&
+          (!token.targetEmail || token.targetEmail !== payload.targetEmail)) ||
         (payload.kind === "VERIFY_EMAIL" && user.emailVerifiedAt)))
   ) {
     await jobs.updateOne(fence, {
@@ -348,7 +467,7 @@ export async function processAuthMail(
 
   const outcome = await transport({
     ...email,
-    to: user.email,
+    to: payload.targetEmail ?? user.email,
     key: job.businessKey,
   });
   const finished = new Date();
@@ -379,7 +498,9 @@ export async function processAuthMail(
 }
 
 export function startAuthMail(
-  getDatabase: () => Promise<mongo.Db | undefined>,
+  getDatabase: () => Promise<
+    { db: mongo.Db; client: mongo.MongoClient } | undefined
+  >,
   settings: AuthSettings,
   origin: string,
   production: boolean,
@@ -390,7 +511,8 @@ export function startAuthMail(
   const timer = setInterval(() => {
     pending ??= (async () => {
       const db = await getDatabase();
-      if (db) await processAuthMail(db, settings, origin, transport);
+      if (db)
+        await processAuthMail(db.db, settings, origin, transport, db.client);
     })()
       .catch(() => logger.warn("Authentication email processing deferred"))
       .finally(() => {

@@ -19,13 +19,18 @@ test("completes verification, reader sign-in and sign-out, and password recovery
 }) => {
   test.setTimeout(90_000);
   const email = randomUUID() + "@example.test";
-  const readMessage = async (subject: string, previousLink?: string) => {
+  const readMessage = async (
+    subject: string,
+    previousLink?: string,
+    recipient = email,
+  ) => {
     let text = "";
     await expect
       .poll(
         async () => {
           const response = await request.get(
-            "http://127.0.0.1:8025/messages?to=" + encodeURIComponent(email),
+            "http://127.0.0.1:8025/messages?to=" +
+              encodeURIComponent(recipient),
           );
           const messages = (await response.json()) as {
             subject: string;
@@ -102,6 +107,24 @@ test("completes verification, reader sign-in and sign-out, and password recovery
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/my-library$/);
   await expect(page.getByText("Your library is empty")).toBeVisible();
+  await page
+    .getByRole("navigation", { name: "My Library" })
+    .getByRole("link", { name: "Account settings" })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "Account settings" }),
+  ).toBeVisible();
+  await page.getByLabel("Bio").fill("My locally verified profile");
+  await page.getByRole("button", { name: "Save profile" }).click();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Profile saved" }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Current session", { exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Google sign-in is unavailable in this environment."),
+  ).toBeVisible();
   await page.goto(base);
   await page.getByRole("button", { name: "Reader account" }).click();
   await expect(page.getByText("Reader under test")).toBeVisible();
@@ -202,4 +225,46 @@ test("completes verification, reader sign-in and sign-out, and password recovery
   ).toContainText("invalid, expired, or already used");
   await page.goto(base + "/my-library");
   await expect(page).toHaveURL(/\/sign-in\?returnTo=%2Fmy-library$/);
+
+  await page.goto(base + "/my-library/settings");
+  await page.getByLabel("Email address").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(replacement);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(/\/my-library\/settings$/);
+  const updatedEmail = randomUUID() + "@example.test";
+  const emailForm = page.locator("form").filter({
+    has: page.getByRole("button", { name: "Request email change" }),
+  });
+  await emailForm.getByLabel("New email address").fill(updatedEmail);
+  await emailForm.getByLabel("Current password").fill(replacement);
+  await emailForm.getByRole("button", { name: "Request email change" }).click();
+  await expect(emailForm.getByRole("status")).toContainText(
+    "confirmation link",
+  );
+  const change = await readMessage(
+    "Confirm your new Blogsy email",
+    undefined,
+    updatedEmail,
+  );
+  await page.goto(change);
+  await page.getByRole("button", { name: "Confirm new email address" }).click();
+  await expect(page.getByRole("status")).toContainText("Email changed");
+  expect((await page.request.get(base + "/api/v1/me")).status()).toBe(401);
+
+  await page.goto(base + "/my-library/settings");
+  await page.getByLabel("Email address").fill(updatedEmail);
+  await page.getByLabel("Password", { exact: true }).fill(replacement);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  const deletion = page.locator("form").filter({
+    has: page.getByRole("button", { name: "Request account deletion" }),
+  });
+  await deletion.getByLabel("Type DELETE to confirm").fill("DELETE");
+  await deletion.getByLabel("Current password").fill(replacement);
+  await deletion
+    .getByRole("button", { name: "Request account deletion" })
+    .click();
+  await expect(
+    page.getByText("Your account deletion is processing.", { exact: false }),
+  ).toBeVisible();
+  expect((await page.request.get(base + "/api/v1/me")).status()).toBe(401);
 });

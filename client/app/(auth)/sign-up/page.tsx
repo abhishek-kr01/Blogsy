@@ -17,6 +17,9 @@ export default async function IdentityPage({
   return (
     <ReaderIdentity
       mode="sign-up"
+      googleEnabled={
+        !!(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET)
+      }
       returnTo={typeof returnTo === "string" ? returnTo : undefined}
     />
   );

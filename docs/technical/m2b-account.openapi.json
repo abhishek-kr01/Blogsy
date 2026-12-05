@@ -1,0 +1,486 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Blogsy V2 reader account management",
+    "version": "M2B"
+  },
+  "servers": [
+    {
+      "url": "/api/v1"
+    }
+  ],
+  "paths": {
+    "/me": {
+      "get": {
+        "summary": "Read the current reader profile",
+        "responses": {
+          "200": {
+            "description": "Blogsy JSON success envelope with data."
+          },
+          "default": {
+            "description": "Blogsy error envelope with code, message, details and requestId."
+          }
+        }
+      },
+      "patch": {
+        "summary": "Update display name and bio",
+        "responses": {
+          "200": {
+            "description": "Blogsy JSON success envelope with data."
+          },
+          "default": {
+            "description": "Blogsy error envelope with code, message, details and requestId."
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["displayName"],
+                "properties": {
+                  "displayName": {
+                    "type": "string",
+                    "maxLength": 80,
+                    "minLength": 1
+                  },
+                  "bio": {
+                    "type": "string",
+                    "maxLength": 500
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Accept reader deletion",
+        "responses": {
+          "202": {
+            "description": "Blogsy JSON success envelope with data."
+          },
+          "default": {
+            "description": "Blogsy error envelope with code, message, details and requestId."
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["confirmation"],
+                "properties": {
+                  "confirmation": {
+                    "const": "DELETE"
+                  },
+                  "proof": {
+                    "$ref": "#/components/schemas/Token"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me/sessions": {
+      "get": {
+        "summary": "List owned active sessions",
+        "responses": {
+          "200": {
+            "description": "Blogsy JSON success envelope with data."
+          },
+          "default": {
+            "description": "Blogsy error envelope with code, message, details and requestId."
+          }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            }
+          }
+        ]
+      }
+    },
+    "/me/sessions/{id}": {
+      "delete": {
+        "summary": "Revoke a session owned by the current reader",
+        "responses": {
+          "204": {
+            "description": "Completed without response body."
+          },
+          "default": {
+            "description": "Blogsy error envelope with code, message, details and requestId."
+          }
+        },
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-fA-F]{24}$"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [],
+                "properties": {}
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/logout-all": {
+      "post": {
+        "summary": "Revoke all reader sessions with recent proof",
+        "responses": {
+          "204": {
+            "description": "Completed without response body."
+          },
+          "default": {
+            "description": "Blogsy error envelope with code, message, details and requestId."
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [],
+                "properties": {
+                  "proof": {
+                    "$ref": "#/components/schemas/Token"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me/reauth": {
+      "post": {
+        "summary": "Start operation-bound reauthentication",
+        "responses": {
+          "200": {
+            "description": "Blogsy JSON success envelope with data."
+          },
+          "default": {
+            "description": "Blogsy error envelope with code, message, details and requestId."
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["operation"],
+                "properties": {
+                  "operation": {
+                    "$ref": "#/components/schemas/Operation"
+                  },
+                  "password": {
+                    "type": "string",
+                    "maxLength": 256
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me/password": {
+      "post": {
+        "summary": "Change the reader password and revoke sessions",
+        "responses": {
+          "200": {
+            "description": "Blogsy JSON success envelope with data."
+          },
+          "default": {
+            "description": "Blogsy error envelope with code, message, details and requestId."
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["currentPassword", "newPassword"],
+                "properties": {
+                  "currentPassword": {
+                    "type": "string",
+                    "maxLength": 256
+                  },
+                  "newPassword": {
+                    "type": "string",
+                    "minLength": 12,
+                    "maxLength": 128
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me/email/change": {
+      "post": {
+        "summary": "Queue confirmation at a proposed address",
+        "responses": {
+          "202": {
+            "description": "Blogsy JSON success envelope with data."
+          },
+          "default": {
+            "description": "Blogsy error envelope with code, message, details and requestId."
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["newEmail"],
+                "properties": {
+                  "newEmail": {
+                    "type": "string",
+                    "format": "email"
+                  },
+                  "proof": {
+                    "$ref": "#/components/schemas/Token"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me/email/confirm": {
+      "post": {
+        "summary": "Confirm a verified email change",
+        "responses": {
+          "200": {
+            "description": "Blogsy JSON success envelope with data."
+          },
+          "default": {
+            "description": "Blogsy error envelope with code, message, details and requestId."
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["token"],
+                "properties": {
+                  "token": {
+                    "$ref": "#/components/schemas/Token"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me/auth-methods": {
+      "get": {
+        "summary": "Read linked sign-in methods for the current reader",
+        "responses": {
+          "200": {
+            "description": "Blogsy JSON success envelope with data."
+          },
+          "default": {
+            "description": "Blogsy error envelope with code, message, details and requestId."
+          }
+        }
+      }
+    },
+    "/auth/google/start": {
+      "get": {
+        "summary": "Start browser-bound Google OIDC",
+        "responses": {
+          "303": {
+            "description": "Redirect with no-store and no-referrer headers."
+          },
+          "default": {
+            "description": "Blogsy error envelope with code, message, details and requestId."
+          }
+        },
+        "parameters": [
+          {
+            "name": "returnTo",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/auth/google/callback": {
+      "get": {
+        "summary": "Validate a Google callback and redirect to a safe local destination",
+        "responses": {
+          "303": {
+            "description": "Redirect with no-store and no-referrer headers."
+          },
+          "default": {
+            "description": "Blogsy error envelope with code, message, details and requestId."
+          }
+        },
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "code",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/auth/google/link/start": {
+      "post": {
+        "summary": "Start explicit linking with recent Blogsy ownership proof",
+        "responses": {
+          "200": {
+            "description": "Blogsy JSON success envelope with data."
+          },
+          "default": {
+            "description": "Blogsy error envelope with code, message, details and requestId."
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [],
+                "properties": {
+                  "proof": {
+                    "$ref": "#/components/schemas/Token"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "parameters": {
+      "Csrf": {
+        "name": "X-CSRF-Token",
+        "in": "header",
+        "required": true,
+        "schema": {
+          "type": "string"
+        },
+        "description": "Use the token from GET /auth/csrf with its corresponding cookie, JSON, and the canonical Origin."
+      }
+    },
+    "schemas": {
+      "Token": {
+        "type": "string",
+        "pattern": "^[A-Za-z0-9_-]{43}$"
+      },
+      "Operation": {
+        "enum": ["email", "delete", "link", "logout-all"]
+      }
+    }
+  }
+}

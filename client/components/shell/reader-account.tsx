@@ -32,6 +32,7 @@ export function ReaderAccountMenu({ displayName }: { displayName: string }) {
       <p className="ds-label wrap-anywhere">{displayName}</p>
       <div className="mt-2 grid gap-2">
         <ShellLink href="/my-library">My Library</ShellLink>
+        <ShellLink href="/my-library/settings">Account settings</ShellLink>
         <Button
           type="button"
           variant="outline"

@@ -5,6 +5,7 @@ export type User = {
   email: string;
   emailNormalized: string;
   displayName: string;
+  bio?: string;
   passwordHash?: string;
   role: "READER" | "ADMIN";
   status: "ACTIVE" | "SUSPENDED" | "DELETING";
@@ -34,13 +35,17 @@ export type Session = {
   updatedAt: Date;
 };
 
-export type Purpose = "VERIFY_EMAIL" | "RESET_PASSWORD";
+export type Purpose = "VERIFY_EMAIL" | "RESET_PASSWORD" | "CHANGE_EMAIL";
+export type Operation = "email" | "delete" | "link" | "logout-all";
 export type AuthToken = {
   _id: mongo.ObjectId;
-  purpose: Purpose;
+  purpose: Purpose | "OIDC" | "REAUTH";
   tokenDigest: string;
   userId: mongo.ObjectId;
   authVersion: number;
+  targetEmail?: string;
+  sessionId?: mongo.ObjectId;
+  operation?: Operation;
   expiresAt: Date;
   consumedAt?: Date;
   attemptCount: number;
@@ -49,14 +54,17 @@ export type AuthToken = {
 };
 
 export type MailJob = {
-  type: "MAIL_AUTH";
+  type: "MAIL_AUTH" | "ACCOUNT_DELETE";
   businessKey: string;
   payload?: {
     userId: mongo.ObjectId;
     tokenId?: mongo.ObjectId;
-    kind: Purpose | "PASSWORD_CHANGED";
+    kind: Purpose | "PASSWORD_CHANGED" | "EMAIL_CHANGED";
+    targetEmail?: string;
     encryptedToken?: string;
   };
+  deletionUserId?: mongo.ObjectId;
+  deletionGuardIds?: string[];
   state:
     | "READY"
     | "RUNNING"
@@ -94,12 +102,58 @@ export function authCollections(db: mongo.Db) {
       expiresAt: Date;
     }>("rateLimits"),
     jobs: db.collection<MailJob>("jobs"),
+    identities: db.collection<{
+      userId: mongo.ObjectId;
+      issuer: string;
+      subject: string;
+      lastVerifiedEmail: string;
+      linkedAt: Date;
+      createdAt: Date;
+      updatedAt: Date;
+    }>("providerIdentities"),
+    oidcDeletionGuards: db.collection<{
+      _id: string;
+      deletedAt: Date;
+      expiresAt: Date;
+    }>("oidcDeletionGuards"),
+    oidc: db.collection<{
+      _id: string;
+      browserDigest: string;
+      nonce: string;
+      verifier: string;
+      expiresAt: Date;
+      startedAt: Date;
+      returnTo: string;
+      userId?: mongo.ObjectId;
+      sessionId?: mongo.ObjectId;
+      authVersion?: number;
+      operation?: Operation | "proof";
+      proofFor?: Operation;
+    }>("oidcContexts"),
   };
 }
 
 export async function migrateAuth(db: mongo.Db) {
-  const { users, sessions, tokens, rates, jobs } = authCollections(db);
+  const {
+    users,
+    sessions,
+    tokens,
+    rates,
+    jobs,
+    identities,
+    oidc,
+    oidcDeletionGuards,
+  } = authCollections(db);
   await Promise.all([
+    oidcDeletionGuards.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
+    identities.createIndexes([
+      { key: { issuer: 1, subject: 1 }, unique: true },
+      { key: { userId: 1, issuer: 1 }, unique: true },
+    ]),
+    oidc.createIndexes([
+      { key: { expiresAt: 1 }, expireAfterSeconds: 0 },
+      { key: { userId: 1 } },
+    ]),
     users.createIndexes([
       { key: { emailNormalized: 1 }, unique: true },
       {

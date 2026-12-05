@@ -17,6 +17,8 @@ const schema = z.object({
   AUTH_MAIL_FROM: z.email().optional(),
   AUTH_RESEND_API_KEY: z.string().min(1).optional(),
   AUTH_MAIL_ALLOWLIST: z.string().optional(),
+  GOOGLE_CLIENT_ID: z.string().trim().min(1).max(256).optional(),
+  GOOGLE_CLIENT_SECRET: z.string().min(1).max(512).optional(),
 });
 
 export function loadAuthSettings(
@@ -35,6 +37,10 @@ export function loadAuthSettings(
         parsed.error.issues.map((issue) => issue.path.join(".")).join(", "),
     );
   const env = parsed.data;
+  if (Boolean(env.GOOGLE_CLIENT_ID) !== Boolean(env.GOOGLE_CLIENT_SECRET))
+    throw new Error(
+      "Configure both Google client credentials or leave both empty.",
+    );
   const keyValues = [
     env.AUTH_CSRF_KEY,
     env.AUTH_TOKEN_ENCRYPTION_KEY,
@@ -80,6 +86,10 @@ export function loadAuthSettings(
     from: env.AUTH_MAIL_FROM,
     resendKey: env.AUTH_RESEND_API_KEY,
     allowlist,
+    google:
+      env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
+        ? { id: env.GOOGLE_CLIENT_ID, secret: env.GOOGLE_CLIENT_SECRET }
+        : undefined,
   };
 }
 

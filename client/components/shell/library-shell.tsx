@@ -40,7 +40,9 @@ export function LibraryShell({
           className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-1 border-b border-border pb-3 sm:flex sm:flex-wrap"
         >
           {libraryDestinations
-            .filter(({ section }) => !account || !section)
+            .filter(
+              ({ section }) => !account || !section || section === "settings",
+            )
             .map(({ section, label }) => (
               <ShellLink
                 key={section}

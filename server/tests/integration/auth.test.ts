@@ -5,6 +5,8 @@ import pino from "pino";
 import request from "supertest";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { createApp } from "../../src/app.ts";
+import { accountService } from "../../src/modules/auth/account.ts";
+import { googleService, googleIssuer } from "../../src/modules/auth/google.ts";
 import {
   decryptToken,
   digest,
@@ -657,4 +659,525 @@ it("recovers unstarted claims, retries throttles, fences claiming, purges termin
   expect(
     (await collections.jobs.findOne({ _id: interrupted._id }))?.payload,
   ).toBeUndefined();
+});
+
+it("protects profile writes, session ownership and verified account security changes", async () => {
+  await collections.rates.deleteMany({});
+  const email = unique();
+  const user = await verified(email);
+  const signed = getSession(await post("login", { email, password }))!;
+  const auth = createAuthService(db, client, settings);
+  const accounts = accountService(db, client, settings);
+  const actor = (await auth.current(signed.split("=")[1], false))!;
+  const csrf = await bootstrap(signed);
+  const api = (
+    method: "patch" | "post" | "delete",
+    path: string,
+    body: object,
+  ) => {
+    const endpoint = request(app)[method]("/api/v1" + path);
+    return endpoint
+      .set({ Origin: origin, Cookie: csrf.cookie, "X-CSRF-Token": csrf.token })
+      .send(body);
+  };
+  expect(
+    (
+      await api("patch", "/me", {
+        displayName: "Updated reader",
+        bio: "About identity",
+      })
+    ).body.data,
+  ).toMatchObject({ displayName: "Updated reader", bio: "About identity" });
+  expect(
+    (await api("patch", "/me", { displayName: "Reader", role: "ADMIN" }))
+      .status,
+  ).toBe(422);
+  const other = getSession(await post("login", { email, password }))!;
+  const otherActor = (await auth.current(other.split("=")[1], false))!;
+  const list = await request(app)
+    .get("/api/v1/me/sessions")
+    .set("Cookie", signed);
+  expect(list.body.data.sessions).toHaveLength(2);
+  expect(list.text).not.toContain("tokenDigest");
+  expect(
+    (await api("delete", "/me/sessions/" + new mongoose.mongo.ObjectId(), {}))
+      .status,
+  ).toBe(404);
+  const target = unique();
+  const proof = await accounts.passwordProof(actor, "email", password);
+  await expect(
+    accounts.requestEmail(otherActor, target, proof),
+  ).rejects.toMatchObject({ code: "REAUTH_REQUIRED" });
+  expect(
+    (
+      await api("post", "/me/email/change", {
+        newEmail: target.toUpperCase(),
+        proof,
+      })
+    ).status,
+  ).toBe(202);
+  expect(
+    (await api("post", "/me/email/change", { newEmail: target, proof })).status,
+  ).toBe(403);
+  expect((await collections.users.findOne({ _id: user._id }))?.email).toBe(
+    email,
+  );
+  const pending = await queuedToken(email, "CHANGE_EMAIL");
+  const second = unique();
+  await accounts.requestEmail(
+    actor,
+    second,
+    await accounts.passwordProof(actor, "email", password),
+  );
+  expect(
+    (await api("post", "/me/email/confirm", { token: pending.raw })).status,
+  ).toBe(422);
+  const newest = await queuedToken(email, "CHANGE_EMAIL");
+  const confirmed = await Promise.allSettled([
+    accounts.confirmEmail(newest.raw, actor),
+    accounts.confirmEmail(newest.raw, actor),
+  ]);
+  expect(
+    confirmed.filter((result) => result.status === "fulfilled"),
+  ).toHaveLength(1);
+  expect(await auth.current(signed.split("=")[1])).toBeNull();
+  expect(await auth.current(other.split("=")[1])).toBeNull();
+  expect((await collections.users.findOne({ _id: user._id }))?.email).toBe(
+    second,
+  );
+  expect(
+    await collections.jobs.countDocuments({
+      "payload.kind": "EMAIL_CHANGED",
+      "payload.targetEmail": email,
+    }),
+  ).toBe(1);
+  const next = (await auth.login({ email: second, password }))!;
+  const nextActor = (await auth.current(next.raw, false))!;
+  const expired = await accounts.passwordProof(
+    nextActor,
+    "logout-all",
+    password,
+  );
+  await collections.tokens.updateOne(
+    { tokenDigest: digest(expired) },
+    { $set: { expiresAt: new Date(0) } },
+  );
+  await expect(accounts.logoutAll(nextActor, expired)).rejects.toMatchObject({
+    code: "REAUTH_REQUIRED",
+  });
+  await accounts.changePassword(
+    nextActor,
+    password,
+    "different local password",
+  );
+  expect(await auth.current(next.raw)).toBeNull();
+  const changed = (await auth.login({
+    email: second,
+    password: "different local password",
+  }))!;
+  const changedActor = (await auth.current(changed.raw, false))!;
+  await accounts.logoutAll(
+    changedActor,
+    await accounts.passwordProof(
+      changedActor,
+      "logout-all",
+      "different local password",
+    ),
+  );
+  expect(await auth.current(changed.raw)).toBeNull();
+});
+
+it("binds Google callbacks and links to a browser, one-time state, session and explicit ownership", async () => {
+  await collections.rates.deleteMany({});
+  const email = unique();
+  await verified(email);
+  const auth = createAuthService(db, client, settings);
+  const accounts = accountService(db, client, settings);
+  const browser = opaqueToken();
+  const subject = "fixture-" + randomUUID();
+  let identity = {
+    subject,
+    email,
+    displayName: "Google reader",
+    authoritativeEmail: true,
+  };
+  const google = googleService(
+    db,
+    client,
+    settings,
+    {
+      async start(parameters) {
+        return new URL(
+          "https://accounts.google.com/authorize?" +
+            new URLSearchParams(parameters),
+        );
+      },
+      async exchange() {
+        return identity;
+      },
+    },
+    origin,
+  );
+  const callback = async (
+    actor?: NonNullable<Awaited<ReturnType<typeof auth.current>>>,
+    proof?: string,
+  ) => {
+    const start = new URL(
+      await google.start(browser, "//elsewhere.test", actor, proof),
+    );
+    expect(start.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(start.searchParams.get("scope")).toBe("openid email profile");
+    return (
+      "/api/v1/auth/google/callback?code=fixture&state=" +
+      start.searchParams.get("state")
+    );
+  };
+  const first = await callback();
+  expect(
+    (await google.finish(first, opaqueToken(), undefined)).destination,
+  ).toContain("invalid");
+  expect((await google.finish(first, browser, undefined)).destination).toBe(
+    "/auth/link-account",
+  );
+  expect(
+    (await google.finish(first, browser, undefined)).destination,
+  ).toContain("invalid");
+  expect(await collections.identities.countDocuments({ subject })).toBe(0);
+  const signed = (await auth.login({ email, password }))!;
+  const actor = (await auth.current(signed.raw, false))!;
+  await expect(callback(actor)).rejects.toMatchObject({
+    code: "REAUTH_REQUIRED",
+  });
+  const firstLink = await callback(
+    actor,
+    await accounts.passwordProof(actor, "link", password),
+  );
+  const secondLink = await callback(
+    actor,
+    await accounts.passwordProof(actor, "link", password),
+  );
+  const results = await Promise.all([
+    google.finish(firstLink, browser, signed.raw),
+    google.finish(secondLink, browser, signed.raw),
+  ]);
+  expect(results.filter((result) => result.clearSession)).toHaveLength(1);
+  expect(
+    await collections.identities.countDocuments({
+      subject,
+      issuer: googleIssuer,
+    }),
+  ).toBe(1);
+  const linked = await google.finish(await callback(), browser, undefined);
+  expect(linked.destination).toBe("/my-library");
+  expect((await auth.current(linked.raw))?.user._id).toEqual(actor.user._id);
+  await collections.users.updateOne(
+    { _id: actor.user._id },
+    { $set: { status: "SUSPENDED" } },
+  );
+  expect(
+    (await google.finish(await callback(), browser, undefined)).raw,
+  ).toBeUndefined();
+  identity = { ...identity, subject: "new-" + subject, email: unique() };
+  const newReader = await google.finish(await callback(), browser, undefined);
+  expect(
+    (await auth.current(newReader.raw))?.user.emailVerifiedAt,
+  ).toBeInstanceOf(Date);
+  expect(
+    (await auth.current(newReader.raw))?.user.passwordHash,
+  ).toBeUndefined();
+  const stale = await callback();
+  await collections.oidc.updateMany({}, { $set: { expiresAt: new Date(0) } });
+  expect(
+    (await google.finish(stale, browser, undefined)).destination,
+  ).toContain("invalid");
+  const cancellation = (await callback()).replace(
+    "code=fixture",
+    "error=access_denied",
+  );
+  expect(
+    (await google.finish(cancellation, browser, undefined)).destination,
+  ).toContain("cancelled");
+});
+
+it("requires proof and confirmation for deletion and resumes interrupted durable cleanup", async () => {
+  await collections.rates.deleteMany({});
+  const email = unique();
+  const user = await verified(email);
+  const auth = createAuthService(db, client, settings);
+  const accounts = accountService(db, client, settings);
+  const signed = (await auth.login({ email, password }))!;
+  const actor = (await auth.current(signed.raw))!;
+  await expect(accounts.delete(actor, opaqueToken())).rejects.toMatchObject({
+    code: "REAUTH_REQUIRED",
+  });
+  const proof = await accounts.passwordProof(actor, "delete", password);
+  const csrf = await bootstrap("__Host-blogsy_session=" + signed.raw);
+  const remove = (confirmation: string) =>
+    request(app)
+      .delete("/api/v1/me")
+      .set({ Origin: origin, Cookie: csrf.cookie, "X-CSRF-Token": csrf.token })
+      .send({ proof, confirmation });
+  expect((await remove("delete")).status).toBe(422);
+  expect((await remove("DELETE")).status).toBe(202);
+  expect(await auth.current(signed.raw)).toBeNull();
+  expect(await auth.login({ email, password })).toBeNull();
+  await auth.requestToken(email, "RESET_PASSWORD");
+  const job = await collections.jobs.findOne({ deletionUserId: user._id });
+  expect(job?.state).toBe("READY");
+  await expect(accounts.delete(actor, proof)).rejects.toMatchObject({
+    code: "REAUTH_REQUIRED",
+  });
+  expect(
+    await collections.jobs.countDocuments({ deletionUserId: user._id }),
+  ).toBe(1);
+  await collections.jobs.updateOne(
+    { _id: job?._id },
+    { $set: { attempts: job!.maxAttempts } },
+  );
+  await processAuthMail(
+    db,
+    settings,
+    origin,
+    async () => ({ state: "SUCCEEDED" }),
+    client,
+  );
+  const exhausted = await collections.jobs.findOne({ _id: job?._id });
+  expect(exhausted?.state).toBe("NEEDS_REVIEW");
+  expect(exhausted?.expiresAt).toBeUndefined();
+  expect((await collections.users.findOne({ _id: user._id }))?.status).toBe(
+    "DELETING",
+  );
+  await collections.jobs.updateOne(
+    { _id: job?._id },
+    {
+      $set: {
+        state: "RUNNING",
+        leaseUntil: new Date(0),
+        attempts: 1,
+        claimToken: "interrupted",
+        runAt: new Date(0),
+      },
+    },
+  );
+  await processAuthMail(
+    db,
+    settings,
+    origin,
+    async () => ({ state: "SUCCEEDED" }),
+    client,
+  );
+  expect(await collections.users.findOne({ _id: user._id })).toBeNull();
+  expect(await collections.sessions.countDocuments({ userId: user._id })).toBe(
+    0,
+  );
+  expect(await collections.tokens.countDocuments({ userId: user._id })).toBe(0);
+  expect(
+    await collections.jobs.countDocuments({ "payload.userId": user._id }),
+  ).toBe(0);
+  expect((await collections.jobs.findOne({ _id: job?._id }))?.state).toBe(
+    "SUCCEEDED",
+  );
+});
+
+it("exchanges Google callback state only in its originating browser and sets an opaque cookie through HTTP", async () => {
+  const email = unique();
+  const fixture = createApp({
+    logger,
+    isReady: async () => true,
+    render: (_request, response) => {
+      response.sendStatus(404);
+    },
+    auth: authRouter({
+      database: async () => ({ db, client }),
+      origin,
+      secure: true,
+      settings,
+      googleProvider: {
+        async start(parameters) {
+          return new URL(
+            "https://accounts.google.com/authorize?" +
+              new URLSearchParams(parameters),
+          );
+        },
+        async exchange() {
+          return {
+            email,
+            displayName: "OIDC reader",
+            subject: randomUUID(),
+            authoritativeEmail: true,
+          };
+        },
+      },
+    }),
+  });
+  const start = await request(fixture).get(
+    "/api/v1/auth/google/start?returnTo=%2Fmy-library%2Fsettings",
+  );
+  expect(start.status).toBe(303);
+  expect(start.headers["cache-control"]).toContain("no-store");
+  expect(start.headers["referrer-policy"]).toBe("no-referrer");
+  const location = start.headers.location;
+  if (!location) throw new Error("Expected a Google authorization redirect");
+  const state = new URL(location).searchParams.get("state");
+  const browser = cookies(start)
+    .find((value) => value.startsWith("__Host-blogsy_oidc="))!
+    .split(";")[0]!;
+  const callback = "/api/v1/auth/google/callback?code=synthetic&state=" + state;
+  expect((await request(fixture).get(callback)).headers.location).toContain(
+    "invalid",
+  );
+  const loggedIn = await request(fixture).get(callback).set("Cookie", browser);
+  expect(loggedIn.headers.location).toBe("/my-library/settings");
+  expect(
+    cookies(loggedIn).find((value) =>
+      value.startsWith("__Host-blogsy_session="),
+    ),
+  ).toMatch(/HttpOnly; Secure; SameSite=Lax/i);
+  expect(
+    (await request(fixture).get(callback).set("Cookie", browser)).headers
+      .location,
+  ).toContain("invalid");
+});
+
+it("enforces normalized email contention and refuses operations scoped to a different reader", async () => {
+  await collections.rates.deleteMany({});
+  const one = unique();
+  const two = unique();
+  await verified(one);
+  await verified(two);
+  const auth = createAuthService(db, client, settings);
+  const accounts = accountService(db, client, settings);
+  const first = (await auth.current(
+    (await auth.login({ email: one, password }))?.raw,
+  ))!;
+  const second = (await auth.current(
+    (await auth.login({ email: two, password }))?.raw,
+  ))!;
+  await expect(
+    accounts.revoke(first, second.session._id),
+  ).rejects.toMatchObject({ status: 404 });
+  const target = unique();
+  const wrongPurpose = await accounts.passwordProof(first, "delete", password);
+  await expect(
+    accounts.requestEmail(first, target, wrongPurpose),
+  ).rejects.toMatchObject({ code: "REAUTH_REQUIRED" });
+  const proofOne = await accounts.passwordProof(first, "email", password);
+  const proofTwo = await accounts.passwordProof(second, "email", password);
+  await expect(
+    accounts.requestEmail(first, two, proofOne),
+  ).rejects.toMatchObject({ status: 409 });
+  await accounts.requestEmail(first, target, proofOne);
+  await accounts.requestEmail(second, target, proofTwo);
+  const left = await queuedToken(one, "CHANGE_EMAIL");
+  const right = await queuedToken(two, "CHANGE_EMAIL");
+  await expect(accounts.confirmEmail(left.raw, second)).rejects.toMatchObject({
+    status: 422,
+  });
+  const outcomes = await Promise.allSettled([
+    accounts.confirmEmail(left.raw, first),
+    accounts.confirmEmail(right.raw, second),
+  ]);
+  expect(
+    outcomes.filter((result) => result.status === "fulfilled"),
+  ).toHaveLength(1);
+  expect(
+    await collections.users.countDocuments({ emailNormalized: target }),
+  ).toBe(1);
+});
+
+it("rejects administrator collisions and Google callbacks started before account deletion", async () => {
+  await collections.rates.deleteMany({});
+  const adminEmail = unique();
+  const admin = await verified(adminEmail);
+  await collections.users.updateOne(
+    { _id: admin._id },
+    { $set: { role: "ADMIN" } },
+  );
+  const browser = opaqueToken();
+  let identity = {
+    subject: randomUUID(),
+    email: adminEmail,
+    displayName: "OIDC fixture",
+    authoritativeEmail: true,
+  };
+  const google = googleService(
+    db,
+    client,
+    settings,
+    {
+      async start(parameters) {
+        return new URL(
+          "https://accounts.google.com/authorize?" +
+            new URLSearchParams(parameters),
+        );
+      },
+      async exchange() {
+        return identity;
+      },
+    },
+    origin,
+  );
+  const start = async () =>
+    "/api/v1/auth/google/callback?code=fixture&state=" +
+    new URL(await google.start(browser)).searchParams.get("state");
+  expect(
+    (await google.finish(await start(), browser, undefined)).raw,
+  ).toBeUndefined();
+  expect(
+    await collections.identities.countDocuments({ userId: admin._id }),
+  ).toBe(0);
+  await collections.users.updateOne(
+    { _id: admin._id },
+    { $set: { role: "READER" } },
+  );
+  const email = unique();
+  identity = { ...identity, email };
+  identity.authoritativeEmail = false;
+  expect(
+    (await google.finish(await start(), browser, undefined)).destination,
+  ).toBe("/auth/link-account");
+  expect(
+    await collections.users.countDocuments({ emailNormalized: email }),
+  ).toBe(0);
+  identity.authoritativeEmail = true;
+  const login = await google.finish(await start(), browser, undefined);
+  const auth = createAuthService(db, client, settings);
+  const actor = (await auth.current(login.raw, false))!;
+  const staleCallback = await start();
+  const accounts = accountService(db, client, settings);
+  const reauthStart = new URL(
+    await google.start(browser, undefined, actor, undefined, "delete"),
+  );
+  expect(reauthStart.searchParams.get("max_age")).toBe("300");
+  const reauthCallback =
+    "/api/v1/auth/google/callback?code=fixture&state=" +
+    reauthStart.searchParams.get("state");
+  const proof = await google.finish(reauthCallback, browser, login.raw);
+  expect(proof.proof).toBeDefined();
+  expect(proof.destination).toContain("operation=delete");
+  await accounts.delete(actor, proof.proof!);
+  const duringCleanup = await start();
+  await collections.jobs.updateOne(
+    { deletionUserId: actor.user._id },
+    { $set: { runAt: new Date(0) } },
+  );
+  await processAuthMail(
+    db,
+    settings,
+    origin,
+    async () => ({ state: "SUCCEEDED" }),
+    client,
+  );
+  expect(
+    await collections.identities.countDocuments({ userId: actor.user._id }),
+  ).toBe(0);
+  expect(
+    (await google.finish(staleCallback, browser, undefined)).raw,
+  ).toBeUndefined();
+  expect(
+    (await google.finish(duringCleanup, browser, undefined)).raw,
+  ).toBeUndefined();
+  expect(
+    await collections.users.countDocuments({ emailNormalized: email }),
+  ).toBe(0);
 });

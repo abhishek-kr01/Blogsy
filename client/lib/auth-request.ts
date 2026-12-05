@@ -28,6 +28,21 @@ export async function authRequest<T = { status: string }>(
   action: string,
   body: object,
 ): Promise<T> {
+  return accountRequest<T>("/auth/" + action, "POST", body);
+}
+
+export async function accountRequest<T = { status: string }>(
+  path: string,
+  method: "GET" | "POST" | "PATCH" | "DELETE",
+  body?: object,
+): Promise<T> {
+  if (method === "GET")
+    return result(
+      await fetch("/api/v1" + path, {
+        cache: "no-store",
+        signal: AbortSignal.timeout(10_000),
+      }),
+    );
   const csrf = await result<{ token: string }>(
     await fetch("/api/v1/auth/csrf", {
       cache: "no-store",
@@ -35,13 +50,13 @@ export async function authRequest<T = { status: string }>(
     }),
   );
   return result(
-    await fetch("/api/v1/auth/" + action, {
-      method: "POST",
+    await fetch("/api/v1" + path, {
+      method,
       headers: {
         "Content-Type": "application/json",
         "X-CSRF-Token": csrf.token,
       },
-      body: JSON.stringify(body),
+      body: JSON.stringify(body ?? {}),
       cache: "no-store",
       signal: AbortSignal.timeout(20_000),
     }),

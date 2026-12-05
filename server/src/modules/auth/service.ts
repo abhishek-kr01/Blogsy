@@ -17,10 +17,10 @@ import type { Purpose, User, Session, MailJob } from "./store.ts";
 
 const ObjectId = mongoose.mongo.ObjectId;
 const sessionTouch = 5 * 60_000;
-type Current = { session: Session; user: User };
+export type Current = { session: mongo.WithId<Session>; user: User };
 export type Access = "READER" | "ADMIN";
 
-function verifiedReader(
+export function verifiedReader(
   user: User,
 ): user is User & { role: "READER"; status: "ACTIVE"; emailVerifiedAt: Date } {
   return (
@@ -48,7 +48,7 @@ export function authorize(
   return null;
 }
 
-function account(user: User): ReaderAccount {
+export function account(user: User): ReaderAccount {
   return {
     id: user._id.toHexString(),
     displayName: user.displayName,
@@ -58,6 +58,7 @@ function account(user: User): ReaderAccount {
     status: "ACTIVE",
     assurance: "VERIFIED_READER",
     notificationPreferences: { replies: user.notificationPreferences.replies },
+    ...(user.bio !== undefined ? { bio: user.bio } : {}),
   };
 }
 
@@ -106,18 +107,20 @@ export function createAuthService(
     purpose: Purpose,
     now: Date,
     session: mongo.ClientSession,
+    targetEmail?: string,
   ) {
     const raw = opaqueToken();
     const tokenId = new ObjectId();
     const businessKey = "authmail:" + tokenId.toHexString();
     const expiresAt = new Date(
-      now.getTime() + (purpose === "VERIFY_EMAIL" ? day : 30 * 60_000),
+      now.getTime() + (purpose === "RESET_PASSWORD" ? 30 * 60_000 : day),
     );
     await tokens.insertOne(
       {
         _id: tokenId,
         userId,
         authVersion,
+        ...(targetEmail ? { targetEmail } : {}),
         purpose,
         tokenDigest: digest(raw),
         expiresAt,
@@ -132,6 +135,7 @@ export function createAuthService(
         userId,
         tokenId,
         kind: purpose,
+        ...(targetEmail ? { targetEmail } : {}),
         encryptedToken: encryptToken(
           settings.encryptionKey,
           settings.keyId,
@@ -209,7 +213,51 @@ export function createAuthService(
     );
   }
 
+  async function establish(user: User, previous?: string) {
+    const raw = opaqueToken();
+    const created = await transaction(async (session) => {
+      const guard = await users.updateOne(
+        {
+          _id: user._id,
+          authVersion: user.authVersion,
+          status: "ACTIVE",
+          role: "READER",
+          deletedAt: { $exists: false },
+          emailVerifiedAt: { $type: "date" },
+        },
+        { $currentDate: { updatedAt: true } },
+        { session },
+      );
+      if (!guard.matchedCount) return false;
+      const now = new Date();
+      const idleExpiresAt = new Date(now.getTime() + 7 * day);
+      await sessions.insertOne(
+        {
+          userId: user._id,
+          tokenDigest: digest(raw),
+          authVersion: user.authVersion,
+          assurance: "VERIFIED_READER",
+          issuedAt: now,
+          lastSeenAt: now,
+          idleExpiresAt,
+          absoluteExpiresAt: new Date(now.getTime() + 30 * day),
+          expiresAt: idleExpiresAt,
+          createdAt: now,
+          updatedAt: now,
+        },
+        { session },
+      );
+      await revoke(previous, session);
+      return true;
+    });
+    return created ? raw : null;
+  }
+
   return {
+    transaction,
+    establish,
+    issue,
+    queue,
     current,
     async me(raw: string | undefined) {
       const identity = await current(raw);
@@ -270,6 +318,11 @@ export function createAuthService(
         );
         if (!user || (purpose === "VERIFY_EMAIL" && user.emailVerifiedAt))
           return;
+        await users.updateOne(
+          { _id: user._id, authVersion: user.authVersion },
+          { $currentDate: { updatedAt: true } },
+          { session },
+        );
         await issue(user._id, user.authVersion, purpose, new Date(), session);
       });
     },
@@ -400,28 +453,8 @@ export function createAuthService(
       const user = await users.findOne({ emailNormalized: input.email });
       const matches = await verifyPassword(input.password, user?.passwordHash);
       if (!matches || !user || !verifiedReader(user)) return null;
-      const raw = opaqueToken();
-      await transaction(async (session) => {
-        const now = new Date();
-        const idleExpiresAt = new Date(now.getTime() + 7 * day);
-        await sessions.insertOne(
-          {
-            userId: user._id,
-            tokenDigest: digest(raw),
-            authVersion: user.authVersion,
-            assurance: "VERIFIED_READER",
-            issuedAt: now,
-            lastSeenAt: now,
-            idleExpiresAt,
-            absoluteExpiresAt: new Date(now.getTime() + 30 * day),
-            expiresAt: idleExpiresAt,
-            createdAt: now,
-            updatedAt: now,
-          },
-          { session },
-        );
-        await revoke(previous, session);
-      });
+      const raw = await establish(user, previous);
+      if (!raw) return null;
       const identity = await current(raw, false);
       return identity
         ? {

@@ -153,7 +153,7 @@ try {
   logger.info({ port: env.port, appEnv: env.appEnv }, "Blogsy is listening");
   if (env.mongoUri)
     stopMail = startAuthMail(
-      async () => (await authDatabase())?.db,
+      authDatabase,
       authSettings,
       env.origin,
       env.appEnv === "prod",

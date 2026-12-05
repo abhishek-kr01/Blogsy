@@ -49,9 +49,13 @@ const subscribe = (listener: () => void) => {
 export function ReaderIdentity({
   mode,
   returnTo,
+  googleEnabled = false,
+  googleOutcome,
 }: {
   mode: Mode;
   returnTo?: string;
+  googleEnabled?: boolean;
+  googleOutcome?: string;
 }) {
   const fragment = useSyncExternalStore(
     subscribe,
@@ -183,11 +187,45 @@ export function ReaderIdentity({
           Use your verified email address to sign in.
         </p>
       )}
-      {(signIn || signUp) && (
-        <Button variant="outline" disabled>
-          Continue with Google
-        </Button>
+      {(signIn || signUp) &&
+        (googleEnabled ? (
+          <form action="/api/v1/auth/google/start" method="get">
+            <input
+              type="hidden"
+              name="returnTo"
+              value={safeReaderReturn(returnTo)}
+            />
+            <Button type="submit" variant="outline" className="w-full">
+              Continue with Google
+            </Button>
+          </form>
+        ) : (
+          <p className="ds-support">
+            Google sign-in is unavailable. You can use email and password.
+          </p>
+        ))}
+      {googleOutcome === "linked" && (
+        <Alert tone="success">
+          Google is linked. Sign in again to continue.
+        </Alert>
       )}
+      {googleOutcome === "deleted" && (
+        <Alert tone="success">
+          You’ve been signed out. Your account deletion is processing.
+        </Alert>
+      )}
+      {googleOutcome === "cancelled" && (
+        <Alert tone="info">
+          Google sign-in was cancelled. You can try again.
+        </Alert>
+      )}
+      {googleOutcome &&
+        ["failed", "unavailable", "invalid"].includes(googleOutcome) && (
+          <Alert tone="error">
+            Google sign-in could not finish. Try again or use email and
+            password.
+          </Alert>
+        )}
       {verify && !completed && (
         <p className="ds-support">
           {hasToken

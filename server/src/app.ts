@@ -56,18 +56,26 @@ export function createApp({
   });
   app.use(API_PREFIX, api);
 
-  app.get(["/verify-email", "/reset-password"], (_request, response, next) => {
-    response.set({
-      "Cache-Control": "private, no-store",
-      "Referrer-Policy": "no-referrer",
-      "X-Robots-Tag": "noindex, nofollow",
-      "Content-Security-Policy":
-        "default-src 'self'; script-src 'self' 'unsafe-inline'" +
-        (process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : "") +
-        "; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
-    });
-    next();
-  });
+  app.get(
+    [
+      "/verify-email",
+      "/reset-password",
+      "/verify-email-change",
+      "/auth/link-account",
+    ],
+    (_request, response, next) => {
+      response.set({
+        "Cache-Control": "private, no-store",
+        "Referrer-Policy": "no-referrer",
+        "X-Robots-Tag": "noindex, nofollow",
+        "Content-Security-Policy":
+          "default-src 'self'; script-src 'self' 'unsafe-inline'" +
+          (process.env.NODE_ENV === "development" ? " 'unsafe-eval'" : "") +
+          "; style-src 'self' 'unsafe-inline'; img-src 'self' data:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+      });
+      next();
+    },
+  );
   app.use("/my-library", (_request, response, next) => {
     response.set("Cache-Control", "private, no-store");
     next();

@@ -43,7 +43,12 @@ export const loginInput = z
 
 export function safeReaderReturn(value: string | undefined) {
   // Only released same-origin reader destinations are eligible.
-  if (value === "/my-library" || value === "/articles" || value === "/")
+  if (
+    value === "/my-library" ||
+    value === "/my-library/settings" ||
+    value === "/articles" ||
+    value === "/"
+  )
     return value;
   return "/my-library";
 }
@@ -57,4 +62,5 @@ export type ReaderAccount = {
   status: "ACTIVE";
   assurance: "VERIFIED_READER";
   notificationPreferences: { replies: boolean };
+  bio?: string;
 };
