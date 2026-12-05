@@ -90,4 +90,6 @@ Live-provider, performance, manual assistive-technology and actual-device checks
 
 ## M5 feedback and communication
 
-M5 has completed focused review and awaits hosted Foundation CI for formal closure. The [implementation record](technical/M5_IMPLEMENTATION.md) covers feedback and notification privacy, Studio MFA, newsletter consent and delivery, account deletion, and outstanding live-provider checks. M6 remains pending approval.
+**M5 is complete on `dev`.** Final review covered feedback and notification privacy, Studio MFA, newsletter consent and delivery, and account deletion. All hosted Foundation CI gates passed, including 56 unit, 56 replica-set integration and 34 Chromium tests. [Implementation commit](https://github.com/abhishek-kr01/Blogsy/commit/1e791ab63e160dad48b58f98a01efb931f656a14) · [Hosted Foundation CI](https://github.com/abhishek-kr01/Blogsy/actions/runs/47560588415) · [Implementation record](technical/M5_IMPLEMENTATION.md)
+
+Release verification still requires live Resend sender and inbox delivery checks, webhook replay and failure handling, and inbox one-click unsubscribe. Manual accessibility and physical-device checks remain open. M6 remains pending approval.

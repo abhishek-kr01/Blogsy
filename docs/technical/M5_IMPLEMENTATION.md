@@ -1,6 +1,6 @@
 # M5 feedback and communication
 
-Approved baseline: `661ed08ef6a797c6090bfb585f3431e1d4122682`. The changes are on `dev` for review. The PRD, TRD, SDD, Batch G records, deployment workflows, V1 tag and main branch retain their approved scope.
+M5 is complete on `dev`. The implementation is based on approved baseline `661ed08ef6a797c6090bfb585f3431e1d4122682`. [Reviewed implementation](https://github.com/abhishek-kr01/Blogsy/commit/1e791ab63e160dad48b58f98a01efb931f656a14)
 
 ## Product and technical decisions
 
@@ -34,4 +34,4 @@ Read representative HTML from the existing Stitch canvas, including FDB-01 `node
 
 - All 56 unit and 56 MongoDB replica-set integration tests passed. M5 covers private suggestion/contact access, versioned responses, recipient-scoped read controls, optional notice email, consent confirmation and one-click unsubscribe, allowlisted test sends, frozen dispatch, duplicate request handling, unknown-outcome reconciliation, signed webhook dedupe, suppression, throttle backoff and cancellation.
 - All 34 Chromium tests passed with zero retries. Browser evidence includes private suggestion submission and detail, guest bug-report contact, newsletter consent and confirmation through the isolated inbox, and MFA-protected draft preview and dispatch confirmation with keyboard focus restored on cancellation. The 390 px dark confirmation page passed automated axe checks and reflow. The existing responsive, light/dark, and accessibility regression checks also passed.
-- Repository formatting, ESLint, strict TypeScript and the production build passed. Hosted CI remains pending review and commit.
+- Repository formatting, ESLint, strict TypeScript and the production build passed locally. Hosted Foundation CI passed all gates on the reviewed implementation. [Hosted Foundation CI](https://github.com/abhishek-kr01/Blogsy/actions/runs/47560588415)
