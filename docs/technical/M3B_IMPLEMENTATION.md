@@ -2,6 +2,8 @@
 
 Approved starting point on `dev` is `861faff220c8612cd421f4ba6c22f72c891ae1f7`. M3A publication gates remain in place.
 
+M3B passed final review and hosted Foundation CI. [Implementation commit](https://github.com/abhishek-kr01/Blogsy/commit/04aad1c1c9c4288227b6086590ddcbdbc4ed60a3) · [Hosted Foundation CI](https://github.com/abhishek-kr01/Blogsy/actions/runs/47511299701)
+
 ## Configuration and storage
 
 Use AWS SDK v3 against `https://<R2_ACCOUNT_ID>.r2.cloudflarestorage.com` with region `auto`. Set `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_PRIVATE_BUCKET` together. The bucket must be private, with public development URLs and custom public domains disabled. In an authorized isolated environment, create a separate bucket and a bucket-scoped object read/write API token. Use different buckets and keys per environment. Configure server-only secrets through the existing environment configuration and use the existing canonical origin. `R2_PUBLIC_BUCKET` is a reserved, distinct name for M3C. Omitting all four private settings disables storage while the rest of Blogsy remains available.
@@ -71,6 +73,8 @@ Each successful upload generated 480 × 240, 960 × 480 and 1600 × 800 derivati
 Local verification passed on Node 24.20.0 and Windows with 56 unit tests, 46 integration tests on an isolated MongoDB 8.0.4 replica set, and 32 Chromium Playwright tests. The M3B files passed formatting. ESLint, strict TypeScript, the production build and the npm audit passed. The audit found zero vulnerabilities. The production smoke verified startup, both health endpoints, secure cookies, MFA-gated Studio and preview, no-store headers, denial of public draft and media routes, isolation of the editor bundle and successful graceful shutdown. With test storage explicitly requested, production reported private storage unavailable.
 
 The two P1 findings were full-size AVIF re-encoding memory pressure and a late provider commit race after cleanup. The review also addressed P2 findings for already-disconnected multipart requests, early orphan jobs and incomplete reference-conflict details. Integration evidence covers malformed multipart intake and a disconnected client, expired worker leases, a delayed conditional PUT, attachment versus deletion, account deletion versus in-flight replacement, and expired, revoked or insufficiently assured sessions. Image tests cover animation rejection and orientation normalization.
+
+The hosted Linux run passed Gitleaks, clean installation, dependency audit, formatting, ESLint, strict TypeScript, 56 unit tests, 46 isolated MongoDB replica-set integration tests, production build and 32 Chromium tests. The `dev` workflow runs verification only, and GitHub returned no deployment record for the implementation SHA.
 
 Run the isolated local suite with the existing `BLOGSY_TEST_MONGODB_URI`. Playwright enables the bounded in-memory adapter on the loopback test replica set. The Chromium journeys cover keyboard upload and image selection, the Studio pickers, saved draft reload and preview, referenced and unreferenced deletion, and reader avatar replacement and removal. The suite exercised 29 axe scans, including new scans of the desktop library and dark mobile preview. Synthetic captures are retained locally in the ignored `.pw-browsers/m3b-evidence` folder. Screenshot comparisons with original Stitch assets, manual assistive-technology checks and actual-device verification remain open.
 
