@@ -1,6 +1,6 @@
 # M3A private editorial foundation
 
-M3A starts from `c66c1424911a0ee068405379fd32779b7982206d` on `dev`. Implementation and local verification precede owner review, commit and hosted CI.
+M3A starts from `c66c1424911a0ee068405379fd32779b7982206d` on `dev`. Review and hosted Foundation CI passed. [Implementation commit](https://github.com/abhishek-kr01/Blogsy/commit/086ddfd7d9d1e770018d8b6f08f57cde136e3c13) · [Hosted Foundation CI](https://github.com/abhishek-kr01/Blogsy/actions/runs/47506095537)
 
 ## Storage and API
 
@@ -59,3 +59,9 @@ A focused Chromium rerun verified that the live table editor reflows at 390 and 
 Publishing, live URL resolution, public reading and discovery remain M3C. M3B should add authenticated R2 media and asset references, safe derivative processing, and an MFA-authorized no-store reader-style preview using the stored render artifacts. M6 owns advanced editorial lifecycle and revision UI. Live providers, manual assistive-technology checks, and actual Safari and mobile-device verification remain open.
 
 TRD code highlighting and copy controls apply to the upcoming reader-style rendering surfaces. M3A provides editable code blocks and escaped render artifacts. Media captions remain part of the media workflow.
+
+## Milestone acceptance
+
+The final review covered all 18 API operations and six private editorial routes. The browser journey verified an explicit save while autosave was pending, a failed checkpoint and its retry, and the separate stale-tab and lost-response paths. Replica-set tests verified publication and schedule pointer protection alongside explicitly retained operational revisions. No material acceptance blockers remain.
+
+The hosted run passed clean installation, Gitleaks, dependency audit, formatting, ESLint, strict TypeScript, unit tests, real isolated replica-set integration, production build and Chromium Playwright. The local suite includes 27 axe scans, with two focused on M3A. The production smoke ran against local fixtures. Hosted verification and M3A closure leave live provider, manual accessibility and device checks open.
