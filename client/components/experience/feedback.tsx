@@ -128,6 +128,8 @@ type Suggestion = {
   status: string;
   version: number;
   articleId?: string;
+  articleUnavailable?: boolean;
+  ideaId?: string;
   responses: { message: string; date: string }[];
 };
 type Contact = {
@@ -146,7 +148,11 @@ function SuggestionDetail({ item }: { item: Suggestion }) {
       <p className="ds-meta">{label(item.type)}</p>
       <p className="whitespace-pre-wrap break-words">{item.message}</p>
       {item.articleId && (
-        <p className="ds-support">Linked to an article when submitted.</p>
+        <p className="ds-support">
+          {item.articleUnavailable
+            ? "The linked article is unavailable."
+            : "Linked to an article when submitted."}
+        </p>
       )}
       <Status>{label(item.status)}</Status>
       {item.responses.length > 0 && (
@@ -341,6 +347,21 @@ export function StudioFeedback({
       setBusy(false);
     }
   }
+  async function createIdea(id: string) {
+    setBusy(true);
+    setError("");
+    setMessage("");
+    try {
+      await accountRequest(base + "/" + id + "/convert", "POST", {});
+      setMessage("Private idea created.");
+      selected.refresh();
+      rows.refresh();
+    } catch (cause) {
+      setError(authError(cause));
+    } finally {
+      setBusy(false);
+    }
+  }
   const feedback = selected.data;
   return (
     <section className="grid gap-5">
@@ -403,6 +424,28 @@ export function StudioFeedback({
         <section className="grid gap-3 rounded-lg border border-border bg-card p-4">
           <h2 className="ds-ui-heading break-words">{feedback.title}</h2>
           <SuggestionDetail item={feedback} />
+          {feedback.ideaId ? (
+            <Link
+              href="/studio/ideas"
+              prefetch={false}
+              className="w-fit underline"
+            >
+              Open Ideas workspace
+            </Link>
+          ) : (
+            feedback.status === "ACCEPTED" &&
+            feedback.type === "ARTICLE_REQUEST" && (
+              <Button
+                type="button"
+                variant="outline"
+                className="w-fit"
+                disabled={busy}
+                onClick={() => void createIdea(feedback.id)}
+              >
+                Create private idea
+              </Button>
+            )
+          )}
           <form
             method="post"
             className="grid max-w-lg gap-3"

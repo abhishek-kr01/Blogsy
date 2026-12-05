@@ -1,3 +1,8 @@
+import {
+  failScheduledPublication,
+  publishScheduled,
+} from "../editorial/scheduling.ts";
+import { purgeTrashedArticle } from "../editorial/lifecycle.ts";
 import { render } from "@react-email/render";
 import { createElement as h } from "react";
 import type { Logger } from "pino";
@@ -253,7 +258,7 @@ export async function processAuthMail(
     oidcDeletionGuards,
   } = authCollections(db);
   const jobTypes: MailJob["type"][] = client
-    ? ["MAIL_AUTH", "ACCOUNT_DELETE"]
+    ? ["MAIL_AUTH", "ACCOUNT_DELETE", "ARTICLE_PUBLISH"]
     : ["MAIL_AUTH"];
   if (client && media?.storage) jobTypes.push("MEDIA_CLEANUP");
   const now = new Date();
@@ -349,6 +354,29 @@ export async function processAuthMail(
     );
   }
 
+  if (client) {
+    const abandoned = await jobs.findOne({
+      type: "ARTICLE_PUBLISH",
+      $and: [
+        expired,
+        {
+          $or: [
+            { state: { $in: ["READY", "RETRY"] } },
+            { state: "RUNNING", leaseUntil: { $lte: now } },
+          ],
+        },
+      ],
+    });
+    if (abandoned)
+      await failScheduledPublication(
+        db,
+        client,
+        abandoned,
+        "PUBLICATION_ATTEMPTS_EXHAUSTED",
+        false,
+      );
+  }
+
   const claimToken = opaqueToken();
   const job = await jobs.findOneAndUpdate(
     {
@@ -379,6 +407,15 @@ export async function processAuthMail(
   if (!job) return false;
 
   const fence = { _id: job._id, state: "RUNNING" as const, claimToken };
+  if (job.type === "ARTICLE_PUBLISH" && client) {
+    await publishScheduled(
+      db,
+      client,
+      job,
+      media ?? { timeout: 8_000, concurrency: 1 },
+    );
+    return true;
+  }
   if (job.type === "MEDIA_CLEANUP" && client && media?.storage) {
     await cleanupMedia(db, client, job, media);
     return true;
@@ -594,6 +631,7 @@ export function startAuthMail(
           origin,
           transport,
         );
+        await purgeTrashedArticle(db.db, db.client);
       }
     })()
       .catch(() => logger.warn("Background communication processing deferred"))

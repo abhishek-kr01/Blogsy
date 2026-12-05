@@ -35,6 +35,7 @@ export async function accountRequest<T = { status: string }>(
   path: string,
   method: "GET" | "POST" | "PATCH" | "DELETE" | "PUT",
   body?: object,
+  options?: { ifMatch?: string; timeout?: number },
 ): Promise<T> {
   if (method === "GET")
     return result(
@@ -56,11 +57,13 @@ export async function accountRequest<T = { status: string }>(
       headers: {
         ...(multipart ? {} : { "Content-Type": "application/json" }),
         "X-CSRF-Token": csrf.token,
+        ...(options?.ifMatch ? { "If-Match": options.ifMatch } : {}),
       },
       body: multipart ? body : JSON.stringify(body ?? {}),
       cache: "no-store",
       signal: AbortSignal.timeout(
-        multipart || path.endsWith("/publish") ? 90_000 : 20_000,
+        options?.timeout ??
+          (multipart || path.endsWith("/publish") ? 90_000 : 20_000),
       ),
     }),
   );

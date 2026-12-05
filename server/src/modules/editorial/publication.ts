@@ -4,6 +4,7 @@ import { slugify } from "@blogsy/shared";
 import { AccountError } from "../auth/account.ts";
 import { guardAdminSession } from "../auth/admin.ts";
 import type { Current } from "../auth/service.ts";
+import { day } from "../auth/crypto.ts";
 import { authCollections } from "../auth/store.ts";
 import { queueCommunication } from "../communication/store.ts";
 import { mediaCollections, mediaReferences } from "../media/store.ts";
@@ -15,7 +16,7 @@ import {
   type ArticleContent,
   type LiveSummary,
 } from "./store.ts";
-import { draftImages, fingerprint } from "./service.ts";
+import { draftImages, editorial, fingerprint } from "./service.ts";
 
 type Id = mongo.ObjectId;
 type Session = mongo.ClientSession;
@@ -51,22 +52,116 @@ function altMissing(node: ArticleContent["editorJson"]): boolean {
   );
 }
 
+export const publicationJobKey = (id: Id, generation: number) =>
+  "publish:" + id.toHexString() + ":" + generation;
+
+export async function cancelPublicationJob(
+  db: mongo.Db,
+  row: Article,
+  session: Session,
+) {
+  const now = new Date();
+  await authCollections(db).jobs.updateOne(
+    {
+      businessKey: publicationJobKey(row._id, row.scheduleGeneration),
+      state: { $ne: "SUCCEEDED" },
+    },
+    {
+      $set: {
+        state: "CANCELLED",
+        updatedAt: now,
+        expiresAt: new Date(now.getTime() + 30 * day),
+      },
+      $unset: { claimToken: "", leaseUntil: "" },
+    },
+    { session },
+  );
+}
+
+export function validatePublication(source: ArticleContent) {
+  if (!source.title.trim()) throw invalid("title", "Enter an article title.");
+  if (source.schemaVersion !== 1)
+    throw invalid("editorJson", "This saved document format is unsupported.");
+  if (!source.slug || slugify(source.slug, 100) !== source.slug)
+    throw invalid("slug", "Choose a valid article slug.");
+  let rendered: ReturnType<typeof renderDocument>;
+  try {
+    rendered = renderDocument(source.editorJson);
+  } catch {
+    throw invalid("editorJson", "Review the saved article content.");
+  }
+  if (!rendered.plainText.trim())
+    throw invalid(
+      "editorJson",
+      "Write some article content before publishing.",
+    );
+  if (!source.categoryId)
+    throw invalid("categoryId", "Choose an active primary category.");
+  if (new Set(source.tagIds.map(String)).size !== source.tagIds.length)
+    throw invalid("tagIds", "Choose each tag once.");
+  if (altMissing(source.editorJson))
+    throw invalid("editorJson", "Add alt text to each inline image.");
+  if (source.coverAssetId && !source.coverAlt?.trim())
+    throw invalid("coverAlt", "Add alt text to the cover.");
+  return rendered;
+}
+
 export function publication(
   db: mongo.Db,
   client: mongo.MongoClient,
-  actor: Current,
+  actor:
+    | Current
+    | {
+        ownerId: Id;
+        jobId: Id;
+        claimToken: string;
+        generation: number;
+        revisionId: Id;
+      },
   runtime: MediaRuntime,
 ) {
   const { articles, revisions, slugs, taxonomy, memberships, operations } =
     editorialCollections(db);
   const { assets, references } = mediaCollections(db);
   const { activity } = authCollections(db);
-  const owner = actor.user._id;
+  const scheduled = "jobId" in actor ? actor : undefined;
+  const owner = "user" in actor ? actor.user._id : actor.ownerId;
+  const { jobs, users } = authCollections(db);
   const transact = <T>(work: (session: Session) => Promise<T>) =>
     client.withSession((session) =>
       session.withTransaction(() => work(session)),
     );
   async function requireOwner(session: Session) {
+    if ("jobId" in actor) {
+      const held = await jobs.updateOne(
+        {
+          _id: actor.jobId,
+          state: "RUNNING",
+          claimToken: actor.claimToken,
+          $expr: { $gt: ["$leaseUntil", "$$NOW"] },
+        },
+        { $currentDate: { updatedAt: true } },
+        { session },
+      );
+      if (!held.matchedCount) throw stale();
+      const enabled = await users.updateOne(
+        {
+          _id: owner,
+          role: "ADMIN",
+          status: "ACTIVE",
+          "mfa.enabledAt": { $type: "date" },
+        },
+        { $currentDate: { updatedAt: true } },
+        { session },
+      );
+      if (!enabled.matchedCount)
+        throw new AccountError(
+          401,
+          "AUTH_REQUIRED",
+          "Studio MFA is unavailable.",
+        );
+      return;
+    }
     if (!(await guardAdminSession(db, actor, session)))
       throw new AccountError(
         401,
@@ -80,6 +175,15 @@ export function publication(
       { session },
     );
     if (!row) throw missing();
+    if (
+      scheduled &&
+      (row.scheduleGeneration !== scheduled.generation ||
+        !row.schedule?.revisionId.equals(scheduled.revisionId) ||
+        row.schedule.failure ||
+        !row.schedule.runAt ||
+        row.schedule.runAt > new Date())
+    )
+      throw stale();
     return row;
   }
   async function audit(
@@ -165,12 +269,13 @@ export function publication(
       const payload = JSON.stringify([
         input.expectedDraftVersion,
         input.revisionId ?? null,
-        "PUBLISH",
+        scheduled ? scheduled.generation : "PUBLISH",
       ]);
       const committed = await replay(id, input.requestKey, payload);
       if (committed) return committed;
       const row = await get(id);
-      if (row.draftVersion !== input.expectedDraftVersion) throw stale();
+      if (!scheduled && row.draftVersion !== input.expectedDraftVersion)
+        throw stale();
       const prior = input.revisionId
         ? await revisions.findOne({
             _id: new mongo.ObjectId(input.revisionId),
@@ -183,34 +288,7 @@ export function publication(
           "Choose a saved revision from this article.",
         );
       const source = prior?.snapshot ?? row.draft;
-      if (!source.title.trim())
-        throw invalid("title", "Enter an article title.");
-      if (source.schemaVersion !== 1)
-        throw invalid(
-          "editorJson",
-          "This saved document format is unsupported.",
-        );
-      if (!source.slug || slugify(source.slug, 100) !== source.slug)
-        throw invalid("slug", "Choose a valid article slug.");
-      let rendered: ReturnType<typeof renderDocument>;
-      try {
-        rendered = renderDocument(source.editorJson);
-      } catch {
-        throw invalid("editorJson", "Review the saved article content.");
-      }
-      if (!rendered.plainText.trim())
-        throw invalid(
-          "editorJson",
-          "Write some article content before publishing.",
-        );
-      if (!source.categoryId)
-        throw invalid("categoryId", "Choose an active primary category.");
-      if (new Set(source.tagIds.map(String)).size !== source.tagIds.length)
-        throw invalid("tagIds", "Choose each tag once.");
-      if (altMissing(source.editorJson))
-        throw invalid("editorJson", "Add alt text to each inline image.");
-      if (source.coverAssetId && !source.coverAlt?.trim())
-        throw invalid("coverAlt", "Add alt text to the cover.");
+      const rendered = validatePublication(source);
       const content = { ...source, ...rendered };
       const hash = fingerprint(content);
       const sourceHash = fingerprint(source);
@@ -243,7 +321,7 @@ export function publication(
       if (prepared.length !== unique.length)
         throw invalid("media", "Replace unavailable article images.");
       if (prepared.length && !runtime.storage) throw mediaError();
-      const deadline = AbortSignal.timeout(70_000);
+      const deadline = AbortSignal.timeout(scheduled ? 50_000 : 70_000);
       for (const asset of prepared) {
         if (!asset.derivatives.length) throw mediaError();
         for (const derivative of asset.derivatives) {
@@ -281,7 +359,8 @@ export function publication(
           if (repeated) return repeated;
           const current = await get(id, session);
           if (
-            current.draftVersion !== input.expectedDraftVersion ||
+            (!scheduled &&
+              current.draftVersion !== input.expectedDraftVersion) ||
             current.scheduleGeneration !== row.scheduleGeneration
           )
             throw stale();
@@ -372,7 +451,9 @@ export function publication(
               "That article slug is unavailable.",
             );
           const now = new Date();
-          const revisionId = new mongo.ObjectId();
+          const revisionId = scheduled
+            ? scheduled.revisionId
+            : new mongo.ObjectId();
           await mediaReferences(
             db,
             session,
@@ -382,19 +463,20 @@ export function publication(
             images,
             "ARTICLE",
           );
-          await revisions.insertOne(
-            {
-              _id: revisionId,
-              articleId: id,
-              revisionNo: current.nextRevisionNo,
-              snapshot: content,
-              fingerprint: hash,
-              source: "PUBLISH",
-              createdBy: owner,
-              createdAt: now,
-            },
-            { session },
-          );
+          if (!scheduled)
+            await revisions.insertOne(
+              {
+                _id: revisionId,
+                articleId: id,
+                revisionNo: current.nextRevisionNo,
+                snapshot: content,
+                fingerprint: hash,
+                source: "PUBLISH",
+                createdBy: owner,
+                createdAt: now,
+              },
+              { session },
+            );
           await slugs.updateMany(
             { articleId: id, slug: { $ne: content.slug }, kind: "CANONICAL" },
             { $set: { kind: "ALIAS" } },
@@ -432,7 +514,10 @@ export function publication(
                 firstPublishedAt: current.firstPublishedAt ?? now,
               },
               $unset: { schedule: "" },
-              $inc: { nextRevisionNo: 1, scheduleGeneration: 1 },
+              $inc: {
+                nextRevisionNo: scheduled ? 0 : 1,
+                scheduleGeneration: 1,
+              },
               $currentDate: { updatedAt: true },
             },
             { session },
@@ -455,6 +540,23 @@ export function publication(
             { articleId: id, requestKey: input.requestKey, payload, result },
             { session },
           );
+          if (current.schedule && !scheduled)
+            await cancelPublicationJob(db, current, session);
+          if (scheduled)
+            await jobs.updateOne(
+              { _id: scheduled.jobId, claimToken: scheduled.claimToken },
+              {
+                $set: {
+                  state: "SUCCEEDED",
+                  completedAt: now,
+                  updatedAt: now,
+                  expiresAt: new Date(now.getTime() + 30 * day),
+                },
+                $unset: { claimToken: "", leaseUntil: "" },
+              },
+              { session },
+            );
+          await editorial(db, client, owner).pruneRevisions(id, session);
           if (!current.liveSummary?.publishedAt && !current.liveRevisionId)
             await queueCommunication(
               db,
@@ -481,19 +583,42 @@ export function publication(
       id: Id,
       expectedDraftVersion: number,
       expectedGeneration: number,
+      action: "UNPUBLISH" | "ARCHIVE" | "TRASH" = "UNPUBLISH",
     ) {
       return transact(async (session) => {
         await requireOwner(session);
-        const row = await get(id, session);
+        const row = await articles.findOne(
+          {
+            _id: id,
+            authorId: owner,
+            lifecycle: {
+              $in: action === "TRASH" ? ["ACTIVE", "ARCHIVED"] : ["ACTIVE"],
+            },
+          },
+          { session },
+        );
+        if (!row) throw missing();
         if (
           row.draftVersion !== expectedDraftVersion ||
           row.scheduleGeneration !== expectedGeneration
         )
           throw stale();
-        if (!row.liveRevisionId) throw stale();
+        if (action === "UNPUBLISH" && !row.liveRevisionId) throw stale();
+        if (row.schedule) await cancelPublicationJob(db, row, session);
         await articles.updateOne(
           { _id: id },
           {
+            $set: {
+              ...(action === "ARCHIVE"
+                ? { lifecycle: "ARCHIVED" as const }
+                : {}),
+              ...(action === "TRASH"
+                ? {
+                    lifecycle: "TRASHED" as const,
+                    purgeAfter: new Date(Date.now() + 30 * day),
+                  }
+                : {}),
+            },
             $unset: { liveRevisionId: "", liveSummary: "", schedule: "" },
             $inc: { scheduleGeneration: 1 },
             $currentDate: { updatedAt: true },
@@ -501,7 +626,15 @@ export function publication(
           { session },
         );
         await setMembership(row, null, session);
-        await audit(id, "ARTICLE_UNPUBLISHED", session);
+        await audit(
+          id,
+          action === "UNPUBLISH"
+            ? "ARTICLE_UNPUBLISHED"
+            : action === "ARCHIVE"
+              ? "ARTICLE_ARCHIVED"
+              : "ARTICLE_TRASHED",
+          session,
+        );
         return { generation: expectedGeneration + 1 };
       });
     },

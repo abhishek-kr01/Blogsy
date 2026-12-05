@@ -23,6 +23,7 @@ import {
   type Article,
   type ArticleContent,
   type Taxonomy,
+  type Revision,
 } from "./store.ts";
 
 type Id = mongo.ObjectId;
@@ -103,7 +104,10 @@ export function fingerprint(content: ArticleContent) {
     .digest("hex");
 }
 
-function liveDto(article: Article): DraftRecord["live"] {
+function liveDto(
+  article: Article,
+  draftFingerprint = article.draftFingerprint,
+): DraftRecord["live"] {
   const live = article.liveSummary;
   if (
     !live?.slug ||
@@ -117,8 +121,21 @@ function liveDto(article: Article): DraftRecord["live"] {
     slug: live.slug,
     publishedAt: live.publishedAt.toISOString(),
     updatedAt: live.updatedAt.toISOString(),
-    hasUnpublishedChanges: live.fingerprint !== fingerprint(article.draft),
+    hasUnpublishedChanges:
+      live.fingerprint !== (draftFingerprint ?? fingerprint(article.draft)),
   };
+}
+function scheduleDto(row: Article) {
+  const schedule = row.schedule;
+  return schedule?.runAt && schedule.timezone
+    ? {
+        revisionId: String(schedule.revisionId),
+        runAt: schedule.runAt.toISOString(),
+        timezone: schedule.timezone,
+        failure: schedule.failure,
+        retryAt: schedule.retryAt?.toISOString(),
+      }
+    : undefined;
 }
 const dto = (article: Article): DraftRecord => ({
   id: article._id.toHexString(),
@@ -127,6 +144,10 @@ const dto = (article: Article): DraftRecord => ({
   draft: editable(article.draft),
   live: liveDto(article),
   generation: article.scheduleGeneration,
+  lifecycle: article.lifecycle,
+  purging: Boolean(article.purgeStartedAt),
+  purgeAfter: article.purgeAfter?.toISOString(),
+  schedule: scheduleDto(article),
 });
 const taxDto = ({
   _id,
@@ -180,7 +201,6 @@ const isoStatus = {
   published: { lifecycle: "ACTIVE", liveRevisionId: { $exists: true } },
   scheduled: {
     lifecycle: "ACTIVE",
-    liveRevisionId: { $exists: false },
     schedule: { $exists: true },
   },
   archived: { lifecycle: "ARCHIVED" },
@@ -294,15 +314,18 @@ export function editorial(db: mongo.Db, client: mongo.MongoClient, owner: Id) {
   async function create(
     source: ArticleContent | undefined,
     session: Transaction,
+    title = "",
   ) {
     const _id = new mongo.ObjectId();
     const slug =
-      (slugify(source?.title ?? "", 72) || "draft") + "-" + _id.toHexString();
+      (slugify(source?.title ?? title, 72) || "draft") +
+      "-" +
+      _id.toHexString();
     const draft: ArticleContent = source
       ? { ...source, slug }
       : {
           schemaVersion: 1,
-          title: "",
+          title,
           subtitle: "",
           excerpt: "",
           slug,
@@ -323,6 +346,7 @@ export function editorial(db: mongo.Db, client: mongo.MongoClient, owner: Id) {
       lifecycle: "ACTIVE",
       draft,
       draftVersion: 1,
+      draftFingerprint: fingerprint(draft),
       scheduleGeneration: 0,
       nextRevisionNo: 1,
       createdAt: now,
@@ -349,21 +373,196 @@ export function editorial(db: mongo.Db, client: mongo.MongoClient, owner: Id) {
     return dto(row);
   }
 
+  async function pruneRevisions(id: Id, session: Transaction) {
+    const row = await get(id, session);
+    const protectedIds = [row.liveRevisionId, row.schedule?.revisionId].filter(
+      (id) => id !== undefined,
+    );
+    const expired = await revisions
+      .find(
+        { articleId: id, retained: { $ne: true }, _id: { $nin: protectedIds } },
+        { session, projection: { _id: 1, "snapshot.slug": 1 } },
+      )
+      .sort({ revisionNo: -1 })
+      .skip(50)
+      .limit(10)
+      .toArray();
+    if (!expired.length) return;
+    await revisions.deleteMany(
+      { _id: { $in: expired.map((version) => version._id) } },
+      { session },
+    );
+    for (const revision of expired)
+      await mediaReferences(
+        db,
+        session,
+        "REVISION",
+        revision._id,
+        owner,
+        [],
+        "ARTICLE",
+      );
+    for (const slug of new Set(
+      expired.map((revision) => revision.snapshot.slug),
+    ))
+      if (slug !== row.draft.slug) await releaseUnusedSlug(slug, id, session);
+  }
+  async function saveRevision(
+    row: Article,
+    snapshot: ArticleContent,
+    source: Revision["source"],
+    revisionNo: number,
+    session: Transaction,
+  ) {
+    const id = new mongo.ObjectId();
+    await mediaReferences(
+      db,
+      session,
+      "REVISION",
+      id,
+      owner,
+      draftImages(snapshot),
+      "ARTICLE",
+    );
+    await revisions.insertOne(
+      {
+        _id: id,
+        articleId: row._id,
+        revisionNo,
+        snapshot,
+        fingerprint: fingerprint(snapshot),
+        source,
+        createdBy: owner,
+        createdAt: new Date(),
+      },
+      { session },
+    );
+    return id;
+  }
+
   return {
     create: () => transact((session) => create(undefined, session)),
+    createFromIdea: (title: string, session: Transaction) =>
+      create(undefined, session, title),
+    pruneRevisions,
+    async revisionList(id: Id, page: { page: number; limit: number }) {
+      const row = await get(id);
+      if (row.purgeStartedAt) throw missing();
+      const filter = { articleId: id };
+      const [total, versions] = await Promise.all([
+        revisions.countDocuments(filter),
+        revisions
+          .find(filter, {
+            projection: {
+              "snapshot.title": 1,
+              revisionNo: 1,
+              source: 1,
+              createdAt: 1,
+              fingerprint: 1,
+            },
+          })
+          .sort({ revisionNo: -1 })
+          .skip((page.page - 1) * page.limit)
+          .limit(page.limit)
+          .toArray(),
+      ]);
+      const currentFingerprint = fingerprint(row.draft);
+      return {
+        ...page,
+        total,
+        draftVersion: row.draftVersion,
+        lifecycle: row.lifecycle,
+        items: versions.map((item) => ({
+          id: String(item._id),
+          title: item.snapshot.title,
+          number: item.revisionNo,
+          source: item.source,
+          createdAt: item.createdAt,
+          live: item._id.equals(row.liveRevisionId),
+          scheduled: item._id.equals(row.schedule?.revisionId),
+          sameAsDraft: item.fingerprint === currentFingerprint,
+        })),
+      };
+    },
+    async restoreRevision(
+      id: Id,
+      revisionId: Id,
+      expected: number,
+      session: Transaction,
+    ) {
+      const row = await get(id, session);
+      if (row.lifecycle !== "ACTIVE" || row.draftVersion !== expected)
+        throw conflict();
+      const chosen = await revisions.findOne(
+        { _id: revisionId, articleId: id },
+        { session },
+      );
+      if (!chosen) throw missing();
+      if (chosen.fingerprint === fingerprint(row.draft)) return dto(row);
+      const next = chosen.snapshot;
+      await lockReferences(next, session, next);
+      const slug = await slugs.findOne({ slug: next.slug }, { session });
+      if (slug && (!slug.articleId.equals(id) || slug.kind === "RETIRED"))
+        throw taken();
+      if (!slug) await reserve(next.slug, id, session);
+      const latest = await revisions.findOne(
+        { articleId: id },
+        { session, sort: { revisionNo: -1 } },
+      );
+      let revisionNo = row.nextRevisionNo;
+      if (latest?.fingerprint !== fingerprint(row.draft))
+        await saveRevision(row, row.draft, "SAVE", revisionNo++, session);
+      await saveRevision(row, next, "RESTORE", revisionNo++, session);
+      await mediaReferences(
+        db,
+        session,
+        "DRAFT",
+        id,
+        owner,
+        draftImages(next),
+        "ARTICLE",
+      );
+      const saved = await articles.findOneAndUpdate(
+        { _id: id },
+        {
+          $set: {
+            draft: next,
+            draftFingerprint: chosen.fingerprint,
+            nextRevisionNo: revisionNo,
+          },
+          $inc: { draftVersion: 1 },
+          $currentDate: { updatedAt: true },
+        },
+        { session, returnDocument: "after" },
+      );
+      await pruneRevisions(id, session);
+      await audit("ARTICLE", id, "ARTICLE_REVISION_RESTORED", session);
+      return dto(saved!);
+    },
     duplicate: (id: Id) =>
-      transact(async (session) =>
-        create((await get(id, session)).draft, session),
-      ),
+      transact(async (session) => {
+        const row = await get(id, session);
+        if (row.purgeStartedAt) throw missing();
+        return create(row.draft, session);
+      }),
     get: async (id: Id) => dto(await get(id)),
-    async preview(id: Id) {
+    async preview(id: Id, revisionId?: Id) {
       return transact(async (session) => {
         const row = await get(id, session);
-        if (row.lifecycle !== "ACTIVE") throw missing();
-        const rendered = renderDocument(row.draft.editorJson, true);
+        if (row.purgeStartedAt || (!revisionId && row.lifecycle !== "ACTIVE"))
+          throw missing();
+        const revision = revisionId
+          ? await revisions.findOne(
+              { articleId: id, _id: revisionId },
+              { session },
+            )
+          : null;
+        if (revisionId && !revision) throw missing();
+        const snapshot = revision?.snapshot ?? row.draft;
+        const rendered = renderDocument(snapshot.editorJson, true);
         const media = mediaCollections(db);
         const expected = draftImages({
-          ...row.draft,
+          ...snapshot,
           imageIds: rendered.imageIds,
         }).filter((item) => item.fieldKey !== "social");
         for (const item of expected) {
@@ -377,7 +576,11 @@ export function editorial(db: mongo.Db, client: mongo.MongoClient, owner: Id) {
             { session, projection: { _id: 1 } },
           );
           const reference = await media.references.findOne(
-            { ...item, ownerType: "DRAFT", ownerId: id },
+            {
+              ...item,
+              ownerType: revisionId ? "REVISION" : "DRAFT",
+              ownerId: revisionId ?? id,
+            },
             { session, projection: { _id: 1 } },
           );
           if (!asset || !reference)
@@ -391,24 +594,24 @@ export function editorial(db: mongo.Db, client: mongo.MongoClient, owner: Id) {
           { _id: owner },
           { session, projection: { displayName: 1 } },
         );
-        const category = row.draft.categoryId
+        const category = snapshot.categoryId
           ? await taxonomy("categories").findOne(
-              { _id: row.draft.categoryId },
+              { _id: snapshot.categoryId },
               { session, projection: { name: 1 } },
             )
           : null;
-        const series = row.draft.seriesId
+        const series = snapshot.seriesId
           ? await taxonomy("series").findOne(
-              { _id: row.draft.seriesId },
+              { _id: snapshot.seriesId },
               { session, projection: { name: 1 } },
             )
           : null;
-        const { title, subtitle, excerpt, coverAssetId, coverAlt } = editable(
-          row.draft,
-        );
+        const { title, subtitle, excerpt, coverAssetId, coverAlt } =
+          editable(snapshot);
         return {
           id: id.toHexString(),
           draftVersion: row.draftVersion,
+          revisionNo: revision?.revisionNo,
           title,
           subtitle,
           excerpt,
@@ -449,9 +652,17 @@ export function editorial(db: mongo.Db, client: mongo.MongoClient, owner: Id) {
             projection: {
               authorId: 1,
               draftVersion: 1,
+              draftFingerprint: 1,
               lifecycle: 1,
               liveRevisionId: 1,
+              "liveSummary.slug": 1,
+              "liveSummary.publishedAt": 1,
+              "liveSummary.updatedAt": 1,
+              "liveSummary.fingerprint": 1,
               schedule: 1,
+              scheduleGeneration: 1,
+              purgeAfter: 1,
+              purgeStartedAt: 1,
               updatedAt: 1,
               "draft.title": 1,
               "draft.slug": 1,
@@ -464,6 +675,17 @@ export function editorial(db: mongo.Db, client: mongo.MongoClient, owner: Id) {
           .limit(query.limit)
           .toArray(),
       ]);
+      const legacyIds = rows
+        .filter((row) => row.liveSummary && !row.draftFingerprint)
+        .map((row) => row._id);
+      const legacyDrafts = legacyIds.length
+        ? await articles
+            .find({ _id: { $in: legacyIds } }, { projection: { draft: 1 } })
+            .toArray()
+        : [];
+      const legacyFingerprints = new Map(
+        legacyDrafts.map((row) => [String(row._id), fingerprint(row.draft)]),
+      );
       const [categories, series] = await Promise.all(
         (["categories", "series"] as const).map((kind) =>
           taxonomy(kind)
@@ -499,8 +721,16 @@ export function editorial(db: mongo.Db, client: mongo.MongoClient, owner: Id) {
           status: status(row),
           draftVersion: row.draftVersion,
           updatedAt: row.updatedAt.toISOString(),
-          live: liveDto(row),
+          live: liveDto(
+            row,
+            row.draftFingerprint ??
+              legacyFingerprints.get(String(row._id)) ??
+              "",
+          ),
           generation: row.scheduleGeneration,
+          schedule: scheduleDto(row),
+          purgeAfter: row.purgeAfter?.toISOString(),
+          purging: Boolean(row.purgeStartedAt),
           category:
             categoryNames.get(row.draft.categoryId?.toHexString() ?? "") ??
             null,
@@ -539,7 +769,11 @@ export function editorial(db: mongo.Db, client: mongo.MongoClient, owner: Id) {
           content.coverAlt = current.draft.coverAlt;
         if (draft.seo.socialAssetId === undefined)
           content.seo.socialAssetId = current.draft.seo.socialAssetId;
-        if (fingerprint(content) === fingerprint(current.draft))
+        const draftFingerprint = fingerprint(content);
+        if (
+          draftFingerprint ===
+          (current.draftFingerprint ?? fingerprint(current.draft))
+        )
           return dto(current);
         await lockReferences(content, session, current.draft);
         await mediaReferences(
@@ -568,7 +802,7 @@ export function editorial(db: mongo.Db, client: mongo.MongoClient, owner: Id) {
             draftVersion: expected,
           },
           {
-            $set: { draft: content },
+            $set: { draft: content, draftFingerprint },
             $inc: { draftVersion: 1 },
             $currentDate: { updatedAt: true },
           },
@@ -603,67 +837,8 @@ export function editorial(db: mongo.Db, client: mongo.MongoClient, owner: Id) {
         );
         if (!written.matchedCount) throw conflict();
         await lockReferences(row.draft, session, row.draft);
-        const revisionId = new mongo.ObjectId();
-        await mediaReferences(
-          db,
-          session,
-          "REVISION",
-          revisionId,
-          owner,
-          draftImages(row.draft),
-          "ARTICLE",
-        );
-        await revisions.insertOne(
-          {
-            _id: revisionId,
-            articleId: id,
-            revisionNo: row.nextRevisionNo,
-            snapshot: row.draft,
-            fingerprint: hash,
-            source: "SAVE",
-            createdBy: owner,
-            createdAt: new Date(),
-          },
-          { session },
-        );
-        const protectedIds = [
-          row.liveRevisionId,
-          row.schedule?.revisionId,
-        ].filter((value) => value !== undefined);
-        const expired = await revisions
-          .find(
-            {
-              articleId: id,
-              source: "SAVE",
-              retained: { $ne: true },
-              _id: { $nin: protectedIds },
-            },
-            { session, projection: { _id: 1, "snapshot.slug": 1 } },
-          )
-          .sort({ revisionNo: -1 })
-          .skip(50)
-          .limit(50)
-          .toArray();
-        if (expired.length)
-          await revisions.deleteMany(
-            { _id: { $in: expired.map((version) => version._id) } },
-            { session },
-          );
-        for (const revision of expired)
-          await mediaReferences(
-            db,
-            session,
-            "REVISION",
-            revision._id,
-            owner,
-            [],
-            "ARTICLE",
-          );
-        for (const slug of new Set(
-          expired.map((revision) => revision.snapshot.slug),
-        ))
-          if (slug !== row.draft.slug)
-            await releaseUnusedSlug(slug, id, session);
+        await saveRevision(row, row.draft, "SAVE", row.nextRevisionNo, session);
+        await pruneRevisions(id, session);
         await audit("ARTICLE", id, "ARTICLE_CHECKPOINT_CREATED", session);
         return { revisionNo: row.nextRevisionNo, created: true };
       });

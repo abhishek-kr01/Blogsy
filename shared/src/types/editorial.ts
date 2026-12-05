@@ -44,6 +44,16 @@ export type DraftRecord = {
   updatedAt: string;
   draft: DraftInput;
   generation?: number;
+  lifecycle?: "ACTIVE" | "ARCHIVED" | "TRASHED";
+  purgeAfter?: string;
+  purging?: boolean;
+  schedule?: {
+    revisionId: string;
+    runAt: string;
+    timezone: string;
+    failure?: string;
+    retryAt?: string;
+  };
   live?: {
     slug: string;
     publishedAt: string;
@@ -53,7 +63,14 @@ export type DraftRecord = {
 };
 export type ArticleListItem = Pick<
   DraftRecord,
-  "id" | "draftVersion" | "updatedAt" | "live" | "generation"
+  | "id"
+  | "draftVersion"
+  | "updatedAt"
+  | "live"
+  | "generation"
+  | "schedule"
+  | "purgeAfter"
+  | "purging"
 > & {
   title: string;
   slug: string;

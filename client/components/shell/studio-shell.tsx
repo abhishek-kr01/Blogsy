@@ -130,7 +130,8 @@ export function StudioShell({
 }) {
   const [collapsed, setCollapsed] = useState(false);
   const path = usePathname();
-  const publishing = path.startsWith("/studio/articles");
+  const publishing =
+    path.startsWith("/studio/articles") || path === "/studio/ideas";
   const breadcrumbs = publishing
     ? [{ label: "Studio", href: "/studio" }, { label: "Publishing" }]
     : path.startsWith("/studio/content/")

@@ -6,6 +6,7 @@ import "./draft-editor.css";
 export type PreviewDraft = {
   id: string;
   draftVersion: number;
+  revisionNo?: number;
   title: string;
   subtitle: string;
   excerpt: string;
@@ -28,8 +29,17 @@ export function PrivatePreview({ draft }: { draft: PreviewDraft }) {
   ].filter(Boolean);
   return (
     <PreviewShell
-      editorHref={"/studio/articles/" + draft.id + "/edit"}
-      versionLabel={"Saved draft · Version " + draft.draftVersion}
+      backLabel={draft.revisionNo ? "Return to revision history" : undefined}
+      editorHref={
+        "/studio/articles/" +
+        draft.id +
+        (draft.revisionNo ? "/revisions" : "/edit")
+      }
+      versionLabel={
+        draft.revisionNo
+          ? "Retained revision " + draft.revisionNo
+          : "Saved draft · Version " + draft.draftVersion
+      }
     >
       <article className="grid min-w-0 gap-6">
         <header className="grid gap-3">

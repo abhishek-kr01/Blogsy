@@ -7,11 +7,13 @@ import { Status } from "@/components/ui/feedback";
 export function PreviewShell({
   children,
   editorHref,
+  backLabel = "Return to editor",
   versionLabel,
   tone = "warning",
 }: {
   children: ReactNode;
   editorHref: string;
+  backLabel?: string;
   versionLabel: string;
   tone?: "warning" | "success";
 }) {
@@ -24,8 +26,8 @@ export function PreviewShell({
             prefetch={false}
             className="ds-label inline-flex min-h-11 items-center gap-2 text-foreground no-underline hover:underline"
           >
-            <ArrowLeft aria-hidden="true" className="size-4 shrink-0" /> Return
-            to editor
+            <ArrowLeft aria-hidden="true" className="size-4 shrink-0" />{" "}
+            {backLabel}
           </Link>
           <div className="flex flex-wrap items-center gap-2">
             <Status tone="neutral">Private preview</Status>

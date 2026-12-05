@@ -30,10 +30,22 @@ async function scan(page: Page) {
   expect(
     await page.evaluate(async () => {
       const { axe } = globalThis as unknown as { axe: typeof axeCore };
+      const openDialogs = Array.from(document.querySelectorAll("dialog[open]"));
+      await Promise.allSettled(
+        openDialogs.flatMap((dialog) =>
+          dialog.getAnimations().map((animation) => animation.finished),
+        ),
+      );
       const { violations } = await axe.run(document, {
         runOnly: ["wcag2a", "wcag2aa", "wcag21aa"],
       });
-      return violations.map((item) => item.id);
+      return violations.map(({ id, nodes }) => ({
+        id,
+        nodes: nodes.map(({ target, failureSummary }) => ({
+          target,
+          failureSummary,
+        })),
+      }));
     }),
   ).toEqual([]);
 }
@@ -202,7 +214,7 @@ test("creates and edits private drafts, manages taxonomy, duplicates content, an
   context,
   request,
 }, testInfo) => {
-  test.setTimeout(165_000);
+  test.setTimeout(210_000);
   const client = new mongo.MongoClient(uri!);
   const db = client.db("blogsy_v2_test");
   const settings = loadAuthSettings(
@@ -922,6 +934,113 @@ test("creates and edits private drafts, manages taxonomy, duplicates content, an
     const finalDraft = (await (await page.request.get(currentApi)).json()).data
       .draft;
     expect(finalDraft.title).toBe("Saved in another tab " + suffix);
+
+    await page.reload();
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page
+      .getByRole("button", { name: "Schedule publication", exact: true })
+      .click();
+    const scheduling = page.getByRole("dialog", {
+      name: "Schedule publication",
+    });
+    await scheduling
+      .getByLabel("Local date and time")
+      .fill(new Date(Date.now() + 3_600_000).toISOString().slice(0, 16));
+    await scheduling.getByLabel("Timezone", { exact: true }).fill("UTC");
+    await scan(page);
+    await scheduling.getByRole("button", { name: "Confirm schedule" }).click();
+    await expect(
+      page.getByText("Schedule saved.", { exact: true }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: "Cancel schedule", exact: true })
+      .click();
+    await page
+      .getByRole("dialog", { name: "Cancel schedule?" })
+      .getByRole("button", { name: "Cancel schedule" })
+      .click();
+    await expect(
+      page.getByText("Schedule canceled.", { exact: true }),
+    ).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(390);
+
+    const title = page.getByLabel("Title", { exact: true });
+    await page.route("**/api/v1/admin/ai/writing", (route) =>
+      route.fulfill({
+        json: { success: true, data: { items: ["Reviewed title " + suffix] } },
+      }),
+    );
+    const writing = page.getByRole("button", { name: "Writing assistant" });
+    await writing.click();
+    const preview = page.getByRole("dialog", { name: "Writing assistant" });
+    await preview.getByLabel("Writing task").selectOption("TITLES");
+    await preview
+      .getByLabel("Instructions or tone")
+      .fill("Suggest a title for a software article");
+    await preview.getByRole("button", { name: "Generate preview" }).click();
+    await expect(
+      preview.getByText("Reviewed title " + suffix, { exact: true }),
+    ).toBeVisible();
+    await expect(title).toHaveValue("Saved in another tab " + suffix);
+    await scan(page);
+    await preview.getByRole("button", { name: "Use as title" }).click();
+    await expect(title).toHaveValue("Reviewed title " + suffix);
+    await expect(writing).toBeFocused();
+    await page.getByRole("button", { name: "Save draft", exact: true }).click();
+    await expect
+      .poll(
+        async () =>
+          (await (await page.request.get(currentApi)).json()).data.draft.title,
+      )
+      .toBe("Reviewed title " + suffix);
+
+    await page.goto(base + "/studio/articles/" + articleId + "/revisions");
+    await expect(
+      page.getByRole("heading", { name: "Revision history" }),
+    ).toBeVisible();
+    const revision = page
+      .getByRole("link", { name: "Preview revision" })
+      .first();
+    await revision.click();
+    await expect(page.getByText(/Retained revision/)).toBeVisible();
+
+    await page.goto(base + "/studio/ideas");
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.getByRole("button", { name: "New idea" }).click();
+    await page.getByLabel("Idea title").fill("Browser idea " + suffix);
+    await page.getByLabel("Private notes").fill("A short editorial plan.");
+    await page.getByRole("button", { name: "Save idea" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Browser idea " + suffix }),
+    ).toBeVisible();
+    await scan(page);
+    await page
+      .getByRole("button", { name: "Create draft", exact: true })
+      .click();
+    await expect(page.getByLabel("Title", { exact: true })).toHaveValue(
+      "Browser idea " + suffix,
+    );
+    await page.goto(base + "/studio/articles");
+    const ideaRow = page
+      .getByRole("listitem")
+      .filter({ hasText: "Browser idea " + suffix });
+    await ideaRow.getByRole("button", { name: "Archive", exact: true }).click();
+    await page
+      .getByRole("dialog", { name: "Archive article?" })
+      .getByRole("button", { name: "Archive", exact: true })
+      .click();
+    await expect(ideaRow.getByText("Archived", { exact: true })).toBeVisible();
+    await ideaRow.getByRole("button", { name: "Restore article" }).click();
+    await page
+      .getByRole("dialog", { name: "Restore as a private draft?" })
+      .getByRole("button", { name: "Restore draft" })
+      .click();
+    await expect(
+      ideaRow.getByRole("link", { name: "Browser idea " + suffix }),
+    ).toBeVisible();
   } finally {
     const articles = db.collection("articles");
     const articleIds = (
@@ -948,6 +1067,11 @@ test("creates and edits private drafts, manages taxonomy, duplicates content, an
         db.collection(collection).deleteMany({ userId: owner }),
       ),
       db.collection("activityLogs").deleteMany({ actorId: owner }),
+      db.collection("editorialIdeas").deleteMany({ ownerId: owner }),
+      db.collection("jobs").deleteMany({
+        type: "ARTICLE_PUBLISH",
+        articleId: { $in: articleIds },
+      }),
       db.collection("users").deleteOne({ _id: owner }),
       db.collection("users").deleteOne({ _id: readerId }),
       db.collection("sessions").deleteMany({ userId: readerId }),

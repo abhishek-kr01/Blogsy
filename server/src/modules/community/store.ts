@@ -78,6 +78,7 @@ export async function migrateCommunity(db: mongo.Db) {
     communityCollections(db);
   await Promise.all([
     bookmarks.createIndexes([
+      { key: { articleId: 1 } },
       { key: { userId: 1, articleId: 1 }, unique: true },
       { key: { userId: 1, createdAt: -1 } },
     ]),
@@ -87,6 +88,7 @@ export async function migrateCommunity(db: mongo.Db) {
       { key: { userId: 1, targetType: 1, createdAt: -1 } },
     ]),
     history.createIndexes([
+      { key: { articleId: 1 } },
       { key: { userId: 1, articleId: 1 }, unique: true },
       { key: { userId: 1, lastReadAt: -1 } },
       { key: { expiresAt: 1 }, expireAfterSeconds: 0 },
@@ -98,6 +100,7 @@ export async function migrateCommunity(db: mongo.Db) {
       { key: { status: 1, createdAt: -1 } },
     ]),
     reports.createIndexes([
+      { key: { articleId: 1 } },
       {
         key: { reporterId: 1, commentId: 1 },
         unique: true,

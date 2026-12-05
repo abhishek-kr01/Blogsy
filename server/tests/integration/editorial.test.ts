@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { mongo } from "mongoose";
 import { generate } from "otplib";
 import pino from "pino";
@@ -8,11 +8,28 @@ import { createApp } from "../../src/app.ts";
 import { administrator } from "../../src/modules/auth/admin.ts";
 import { digest } from "../../src/modules/auth/crypto.ts";
 import { authRouter } from "../../src/modules/auth/http.ts";
+import { processAuthMail } from "../../src/modules/auth/mail.ts";
 import { provisionOwner } from "../../src/modules/auth/owner.ts";
 import { createAuthService } from "../../src/modules/auth/service.ts";
 import { loadAuthSettings } from "../../src/modules/auth/settings.ts";
 import { authCollections, migrateAuth } from "../../src/modules/auth/store.ts";
 import { editorial } from "../../src/modules/editorial/service.ts";
+import { purgeTrashedArticle } from "../../src/modules/editorial/lifecycle.ts";
+import {
+  failScheduledPublication,
+  publishScheduled,
+} from "../../src/modules/editorial/scheduling.ts";
+import { publicEditorial } from "../../src/modules/editorial/public.ts";
+import {
+  mediaCollections,
+  migrateMedia,
+} from "../../src/modules/media/store.ts";
+import {
+  communityCollections,
+  migrateCommunity,
+} from "../../src/modules/community/store.ts";
+import { migrateCommunication } from "../../src/modules/communication/store.ts";
+import type { WritingProvider } from "../../src/modules/editorial/writing.ts";
 import {
   editorialCollections,
   migrateEditorial,
@@ -33,6 +50,17 @@ let app: ReturnType<typeof createApp>;
 let session: string;
 let reader: string;
 let restricted: string;
+let ownerSecret: string;
+let providerOutput = '{"items":["A useful title"]}';
+let inputSent = "";
+const writing: WritingProvider = {
+  limit: 2,
+  timeout: 1000,
+  async generate({ prompt }) {
+    inputSent = prompt;
+    return providerOutput;
+  },
+};
 
 function cookies(response: request.Response) {
   const value: unknown = response.headers["set-cookie"];
@@ -48,6 +76,7 @@ async function send(
   path: string,
   body: object,
   identity = session,
+  ifMatch?: number,
 ) {
   const csrf = await request(app)
     .get("/api/v1/auth/csrf")
@@ -56,6 +85,12 @@ async function send(
   return api[method]("/api/v1" + path)
     .set({
       Origin: origin,
+      ...(ifMatch !== undefined
+        ? {
+            "If-Match":
+              String.fromCharCode(34) + ifMatch + String.fromCharCode(34),
+          }
+        : {}),
       "X-CSRF-Token": csrf.body.data.token,
       Cookie: [identity, ...cookies(csrf)].filter(Boolean).join("; "),
     })
@@ -77,12 +112,19 @@ beforeAll(async () => {
   await migrateAuth(db);
   await migrateEditorial(db);
   await migrateEditorial(db);
+  await migrateMedia(db);
+  await migrateCommunity(db);
+  await migrateCommunication(db);
   owner = await provisionOwner(db, client, settings, { email, password });
   const admin = administrator(db, client, settings);
   const challenge = (await admin.password(email, password))!;
   const setup = await admin.enroll(challenge);
+  ownerSecret = setup.secret;
   const login = await admin.verify(challenge, "enroll", {
-    code: await generate({ secret: setup.secret }),
+    code: await generate({
+      secret: setup.secret,
+      epoch: Math.floor(Date.now() / 1000) - 30,
+    }),
   });
   session = signed(login.raw);
   const pending = (await admin.password(email, password))!;
@@ -108,6 +150,7 @@ beforeAll(async () => {
       origin,
       settings,
       secure: true,
+      writingProvider: writing,
     }),
     render: (_request, response) => {
       response.sendStatus(404);
@@ -452,3 +495,516 @@ it("creates immutable material checkpoints once and protects referenced revision
     await store.revisions.countDocuments({ articleId: id, revisionNo: 4 }),
   ).toBe(0);
 }, 20_000);
+
+it("publishes only the current scheduled snapshot, keeps live content during retry, and restores revisions privately", async () => {
+  const created = await newDraft();
+  const category = await send(
+    "post",
+    "/admin/categories",
+    tax("Scheduling", "scheduling"),
+  );
+  expect(category.status).toBe(201);
+  const path = api + "/" + created.id;
+  const id = new mongo.ObjectId(created.id);
+  const { articles, revisions } = editorialCollections(db);
+  const { jobs } = authCollections(db);
+  const live = await update(created, {
+    categoryId: category.body.data.id,
+    title: "Current live article",
+    editorJson: {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "The initial live copy." }],
+        },
+      ],
+    },
+  });
+  expect(live.status).toBe(200);
+  const saved = live.body.data as typeof created;
+  const published = await send("post", path + "/publish", {
+    expectedDraftVersion: saved.draftVersion,
+    requestKey: randomUUID(),
+    confirm: true,
+  });
+  expect(published.status).toBe(200);
+  const oldRevision = published.body.data.revisionId as string;
+  const nextDraft = (await update(saved, { title: "Scheduled copy" })).body
+    .data as typeof created;
+  const local = new Date(Date.now() + 3_600_000).toISOString().slice(0, 16);
+  const input = {
+    local,
+    timezone: "UTC",
+    expectedScheduleGeneration: published.body.data.generation,
+    expectedDraftVersion: nextDraft.draftVersion,
+    confirm: true,
+  };
+  const attempts = await Promise.all([
+    send("post", path + "/schedule", input),
+    send("post", path + "/schedule", input),
+  ]);
+  expect(attempts.map(({ status }) => status).sort()).toEqual([200, 409]);
+  const first = attempts.find(({ status }) => status === 200)!.body.data;
+  const rescheduled = await send("post", path + "/schedule", {
+    ...input,
+    expectedScheduleGeneration: first.generation,
+    revisionId: first.revisionId,
+  });
+  expect(rescheduled.status).toBe(200);
+  expect(
+    (
+      await jobs.findOne({
+        businessKey: "publish:" + id + ":" + first.generation,
+      })
+    )?.state,
+  ).toBe("CANCELLED");
+  const scheduled = rescheduled.body.data;
+  const edited = (
+    await update(nextDraft, { title: "Unscheduled working copy" })
+  ).body.data as typeof created;
+  await articles.updateOne({ _id: id }, { $unset: { draftFingerprint: "" } });
+  const filtered = await request(app)
+    .get("/api/v1" + api + "?status=scheduled")
+    .set("Cookie", session);
+  expect(
+    filtered.body.data.items.find(
+      (row: typeof created) => row.id === created.id,
+    ),
+  ).toMatchObject({
+    live: { slug: saved.draft.slug, hasUnpublishedChanges: true },
+    schedule: { revisionId: scheduled.revisionId },
+  });
+  const cancel = await send(
+    "delete",
+    path + "/schedule",
+    {},
+    session,
+    first.generation,
+  );
+  expect(cancel.status).toBe(409);
+  expect(
+    (
+      await send("post", path + "/schedule/action", {
+        action: "PUBLISH_NOW",
+        expectedGeneration: scheduled.generation,
+        confirm: true,
+      })
+    ).status,
+  ).toBe(200);
+  const currentJob = {
+    businessKey: "publish:" + id + ":" + scheduled.generation,
+  };
+  const held = await jobs.findOneAndUpdate(
+    currentJob,
+    {
+      $set: {
+        claimToken: "fixture-worker",
+        state: "RUNNING",
+        attempts: 1,
+        leaseUntil: new Date(0),
+      },
+    },
+    { returnDocument: "after" },
+  );
+  await failScheduledPublication(db, client, held!, "PUBLICATION_MEDIA", true);
+  expect((await jobs.findOne(currentJob))?.state).toBe("RETRY");
+  expect(
+    (await publicEditorial(db).resolve(saved.draft.slug))?.row.liveSummary
+      ?.title,
+  ).toBe("Current live article");
+  const tick = () =>
+    processAuthMail(
+      db,
+      settings,
+      origin,
+      async () => ({ state: "SUCCEEDED" }),
+      client,
+    );
+  await jobs.updateOne(currentJob, {
+    $set: {
+      state: "RUNNING",
+      attempts: 5,
+      leaseUntil: new Date(0),
+      claimToken: "last-expired-claim",
+    },
+  });
+  await tick();
+  expect((await jobs.findOne(currentJob))?.state).toBe("DEAD");
+  expect((await articles.findOne({ _id: id }))?.schedule?.failure).toBe(
+    "PUBLICATION_ATTEMPTS_EXHAUSTED",
+  );
+  expect(
+    (
+      await send("post", path + "/schedule/action", {
+        action: "RETRY",
+        expectedGeneration: scheduled.generation,
+        confirm: true,
+      })
+    ).status,
+  ).toBe(200);
+  for (let index = 0; index < 5; index++) await Promise.all([tick(), tick()]);
+  expect((await jobs.findOne(currentJob))?.state).toBe("SUCCEEDED");
+  // A stale lease holder can no longer finalize or republish.
+  await publishScheduled(db, client, held!, { timeout: 1000, concurrency: 1 });
+  expect(
+    (await publicEditorial(db).resolve(saved.draft.slug))?.row.liveSummary
+      ?.title,
+  ).toBe("Scheduled copy");
+  expect(await revisions.countDocuments({ articleId: id })).toBe(2);
+  expect((await articles.findOne({ _id: id }))?.draft.title).toBe(
+    "Unscheduled working copy",
+  );
+  const listed = await request(app)
+    .get("/api/v1" + path + "/revisions")
+    .set("Cookie", session);
+  expect(listed.body.data.items[0]).toMatchObject({
+    id: scheduled.revisionId,
+    live: true,
+  });
+  const revisionUrl = "/api/v1" + path + "/revisions/" + oldRevision;
+  expect(
+    (await request(app).get(revisionUrl).set("Cookie", reader)).status,
+  ).toBe(401);
+  expect(
+    (await request(app).get(revisionUrl).set("Cookie", session)).body.data
+      .title,
+  ).toBe("Current live article");
+  const restore = await send(
+    "post",
+    path + "/revisions/" + oldRevision + "/restore",
+    {
+      expectedDraftVersion: edited.draftVersion,
+      confirm: true,
+    },
+  );
+  expect(restore.status).toBe(200);
+  expect(restore.body.data.draft.title).toBe("Current live article");
+  expect(
+    await revisions.findOne({
+      articleId: id,
+      "snapshot.title": "Unscheduled working copy",
+    }),
+  ).toBeTruthy();
+  expect(
+    (await publicEditorial(db).resolve(saved.draft.slug))?.row.liveSummary
+      ?.title,
+  ).toBe("Scheduled copy");
+  const newSchedule = await send("post", path + "/schedule", {
+    ...input,
+    expectedDraftVersion: restore.body.data.draftVersion,
+    expectedScheduleGeneration: restore.body.data.generation,
+  });
+  expect(newSchedule.status).toBe(200);
+  expect(
+    (
+      await send(
+        "delete",
+        path + "/schedule",
+        {},
+        session,
+        newSchedule.body.data.generation,
+      )
+    ).status,
+  ).toBe(204);
+  expect((await articles.findOne({ _id: id }))?.schedule).toBeUndefined();
+}, 20_000);
+
+it("archives, restores privately, retains trash for 30 days and purges dependencies only after a valid request or expiry", async () => {
+  const created = await newDraft();
+  const id = new mongo.ObjectId(created.id);
+  const path = api + "/" + created.id;
+  const { articles, revisions, slugs } = editorialCollections(db);
+  const { comments, reactions, bookmarks, history } = communityCollections(db);
+  await send("post", path + "/checkpoint", { expectedDraftVersion: 1 });
+  const { assets, references } = mediaCollections(db);
+  const snapshot = (await revisions.findOne({ articleId: id }))!;
+  const otherOwner = new mongo.ObjectId();
+  const fixtureAsset = (key: string) => ({
+    _id: new mongo.ObjectId(),
+    uploaderId: owner,
+    purpose: "ARTICLE" as const,
+    originalName: key + ".webp",
+    status: "READY" as const,
+    privateKey: key,
+    derivatives: [],
+    publicDerivatives: [] as [],
+    bytes: 10,
+    defaultAlt: "",
+    caption: "",
+    referenceVersion: 0,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+  });
+  const privateAsset = (
+    await assets.insertOne(fixtureAsset("purge-private-fixture"))
+  ).insertedId;
+  const sharedAsset = (
+    await assets.insertOne(fixtureAsset("purge-shared-fixture"))
+  ).insertedId;
+  await references.insertMany([
+    {
+      ownerType: "DRAFT",
+      ownerId: id,
+      fieldKey: "cover",
+      assetId: sharedAsset,
+    },
+    {
+      ownerType: "DRAFT",
+      ownerId: otherOwner,
+      fieldKey: "cover",
+      assetId: sharedAsset,
+    },
+    {
+      ownerType: "REVISION",
+      ownerId: snapshot._id,
+      fieldKey: "cover",
+      assetId: privateAsset,
+    },
+  ]);
+  const command = (action: string, expectedGeneration: number) =>
+    send("post", path + "/" + action.toLowerCase(), {
+      expectedDraftVersion: 1,
+      expectedGeneration,
+      confirm: true,
+    });
+  expect((await command("ARCHIVE", 0)).status).toBe(200);
+  expect((await command("TRASH", 1)).status).toBe(200);
+  const trashed = (await articles.findOne({ _id: id }))!;
+  expect(trashed.purgeAfter!.getTime()).toBeGreaterThan(
+    Date.now() + 29 * 24 * 3_600_000,
+  );
+  expect(await purgeTrashedArticle(db, client)).toBe(false);
+  expect(
+    await references.countDocuments({ ownerId: { $in: [id, snapshot._id] } }),
+  ).toBe(2);
+  expect(
+    (
+      await send("post", path + "/restore", {
+        expectedGeneration: 2,
+        confirm: true,
+      })
+    ).status,
+  ).toBe(200);
+  expect(await publicEditorial(db).resolve(created.draft.slug)).toBeNull();
+  expect((await command("TRASH", 3)).status).toBe(200);
+  const commented = (
+    await comments.insertOne({
+      articleId: id,
+      rootId: null,
+      authorRoleSnapshot: "READER",
+      status: "PENDING",
+      createdAt: new Date(),
+      version: 1,
+    })
+  ).insertedId;
+  const account = new mongo.ObjectId();
+  await reactions.insertOne({
+    userId: account,
+    targetType: "COMMENT",
+    targetId: commented,
+    createdAt: new Date(),
+    kind: "LIKE",
+  });
+  await bookmarks.insertOne({
+    userId: account,
+    articleId: id,
+    createdAt: new Date(),
+  });
+  await history.insertOne({
+    userId: account,
+    articleId: id,
+    lastReadAt: new Date(),
+    expiresAt: new Date(Date.now() + 60_000),
+    generation: 1,
+  });
+  const reauth = await send("post", "/admin/reauth", {
+    operation: "article-purge",
+    password,
+    code: await generate({
+      secret: ownerSecret,
+      epoch: Math.floor(Date.now() / 1000),
+    }),
+  });
+  expect(reauth.status).toBe(200);
+  expect(
+    (
+      await send(
+        "delete",
+        path,
+        {
+          expectedGeneration: 4,
+          confirm: "DELETE",
+          proof: reauth.body.data.proof,
+        },
+        reader,
+      )
+    ).status,
+  ).toBe(401);
+  expect(
+    (
+      await send("delete", path, {
+        expectedGeneration: 4,
+        confirm: "DELETE",
+        proof: reauth.body.data.proof,
+      })
+    ).status,
+  ).toBe(202);
+  expect(
+    (
+      await send("post", path + "/restore", {
+        expectedGeneration: 4,
+        confirm: true,
+      })
+    ).status,
+  ).toBe(409);
+  expect(await purgeTrashedArticle(db, client)).toBe(true);
+  expect(await articles.countDocuments({ _id: id })).toBe(0);
+  expect(await revisions.countDocuments({ articleId: id })).toBe(0);
+  expect(await slugs.countDocuments({ articleId: id, kind: "RESERVED" })).toBe(
+    0,
+  );
+  expect(await reactions.countDocuments({ targetId: commented })).toBe(0);
+  expect(await comments.countDocuments({ articleId: id })).toBe(0);
+  expect(await bookmarks.countDocuments({ articleId: id })).toBe(0);
+  expect(await history.countDocuments({ articleId: id })).toBe(0);
+  expect(
+    await references.countDocuments({ ownerId: { $in: [id, snapshot._id] } }),
+  ).toBe(0);
+  expect(
+    await references.countDocuments({
+      assetId: sharedAsset,
+      ownerId: otherOwner,
+    }),
+  ).toBe(1);
+  expect(
+    (await assets.findOne({ _id: sharedAsset }))?.orphanSince,
+  ).toBeUndefined();
+  expect(
+    (await assets.findOne({ _id: privateAsset }))?.orphanSince,
+  ).toBeInstanceOf(Date);
+  expect(
+    await authCollections(db).jobs.findOne({
+      type: "MEDIA_CLEANUP",
+      assetId: privateAsset,
+    }),
+  ).toBeTruthy();
+  const expires = await newDraft();
+  expect(
+    (
+      await send("post", api + "/" + expires.id + "/trash", {
+        expectedDraftVersion: 1,
+        expectedGeneration: 0,
+        confirm: true,
+      })
+    ).status,
+  ).toBe(200);
+  await articles.updateOne(
+    { _id: new mongo.ObjectId(expires.id) },
+    { $set: { purgeAfter: new Date(0) } },
+  );
+  expect(await purgeTrashedArticle(db, client)).toBe(true);
+}, 20_000);
+
+it("converts an accepted reader suggestion and its idea once under concurrency without copying reader text", async () => {
+  const suggestion = await send(
+    "post",
+    "/feedback",
+    {
+      type: "ARTICLE_REQUEST",
+      title: "Private reader phrase",
+      message: "Private reader context",
+    },
+    reader,
+  );
+  expect(suggestion.status).toBe(201);
+  const path = "/admin/feedback/" + suggestion.body.data.id;
+  expect((await send("post", path + "/convert", {})).status).toBe(409);
+  expect(
+    (await send("patch", path, { expectedVersion: 1, status: "UNDER_REVIEW" }))
+      .status,
+  ).toBe(200);
+  expect(
+    (await send("patch", path, { expectedVersion: 2, status: "ACCEPTED" }))
+      .status,
+  ).toBe(200);
+  const responses = await Promise.all([
+    send("post", path + "/convert", {}),
+    send("post", path + "/convert", {}),
+  ]);
+  expect(responses.map(({ status }) => status)).toEqual([200, 200]);
+  const id = responses[0]!.body.data.ideaId;
+  expect(responses[1]!.body.data.ideaId).toBe(id);
+  const readerView = await request(app)
+    .get("/api/v1/me/suggestions/" + suggestion.body.data.id)
+    .set("Cookie", reader);
+  expect(readerView.status).toBe(200);
+  expect(readerView.body.data.ideaId).toBeUndefined();
+  const ideaPath = "/admin/ideas/" + id + "/convert";
+  const drafts = await Promise.all([
+    send("post", ideaPath, { expectedVersion: 1 }),
+    send("post", ideaPath, { expectedVersion: 1 }),
+  ]);
+  expect(drafts.map(({ status }) => status)).toEqual([200, 200]);
+  expect(drafts[1]!.body.data.draftId).toBe(drafts[0]!.body.data.draftId);
+  const draft = await request(app)
+    .get("/api/v1" + api + "/" + drafts[0]!.body.data.draftId)
+    .set("Cookie", session);
+  expect(draft.body.data.draft.title).toBe("");
+  const listed = await request(app)
+    .get("/api/v1/admin/ideas")
+    .set("Cookie", session);
+  expect(
+    listed.body.data.items.find((item: { id: string }) => item.id === id),
+  ).toMatchObject({ notes: "", title: "Accepted reader suggestion" });
+  expect(
+    (await request(app).get("/api/v1/admin/ideas").set("Cookie", reader))
+      .status,
+  ).toBe(401);
+});
+
+it("authorizes and bounds AI requests and returns validated results without editing the draft", async () => {
+  const row = await newDraft();
+  const body = {
+    task: "TITLES",
+    context: "An author-written prompt",
+    instruction: "",
+    articleId: row.id,
+    draftVersion: row.draftVersion,
+  };
+  for (const identity of [reader, restricted])
+    expect(
+      (await send("post", "/admin/ai/writing", body, identity)).status,
+    ).toBe(401);
+  expect(
+    (await send("post", "/admin/ai/writing", { ...body, draftVersion: 2 }))
+      .status,
+  ).toBe(409);
+  expect(
+    (
+      await send("post", "/admin/ai/writing", {
+        ...body,
+        context: "a".repeat(14_001),
+      })
+    ).status,
+  ).toBe(422);
+  expect(
+    (await send("post", "/admin/ai/writing", { ...body, feedbackId: row.id }))
+      .status,
+  ).toBe(422);
+  const reply = await send("post", "/admin/ai/writing", {
+    ...body,
+    context: body.context + " " + "a".repeat(10_000),
+  });
+  expect(reply.status).toBe(200);
+  expect(reply.body.data.items).toEqual(["A useful title"]);
+  expect(inputSent).toContain("An author-written prompt");
+  expect(inputSent).not.toContain(row.id);
+  expect(
+    (await editorial(db, client, owner).get(new mongo.ObjectId(row.id))).draft
+      .title,
+  ).toBe("");
+  providerOutput = '{"items":[]}';
+  expect((await send("post", "/admin/ai/writing", body)).status).toBe(502);
+  expect((await send("post", "/admin/ai/writing", body)).status).toBe(429);
+});

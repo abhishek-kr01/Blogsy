@@ -36,12 +36,22 @@ export type Article = {
   lifecycle: "ACTIVE" | "ARCHIVED" | "TRASHED";
   draft: ArticleContent;
   draftVersion: number;
+  draftFingerprint?: string;
   scheduleGeneration: number;
   nextRevisionNo: number;
   liveRevisionId?: Id;
   liveSummary?: LiveSummary;
   firstPublishedAt?: Date;
-  schedule?: { revisionId: Id; generation: number };
+  schedule?: {
+    revisionId: Id;
+    generation: number;
+    runAt?: Date;
+    timezone?: string;
+    failure?: string;
+    retryAt?: Date;
+  };
+  purgeAfter?: Date;
+  purgeStartedAt?: Date;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -105,10 +115,31 @@ export async function migrateEditorial(db: mongo.Db) {
   const { articles, revisions, slugs, taxonomy, memberships, operations } =
     editorialCollections(db);
   await Promise.all([
+    db
+      .collection("editorialIdeas")
+      .createIndex({ ownerId: 1, updatedAt: -1, _id: -1 }),
+    db.collection("editorialIdeas").createIndex(
+      { suggestionId: 1 },
+      {
+        unique: true,
+        partialFilterExpression: { suggestionId: { $type: "objectId" } },
+      },
+    ),
+    db.collection("editorialIdeas").createIndex(
+      { draftId: 1 },
+      {
+        unique: true,
+        partialFilterExpression: { draftId: { $type: "objectId" } },
+      },
+    ),
+    db
+      .collection("editorialAiUsage")
+      .createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     articles.createIndexes([
       { key: { authorId: 1, updatedAt: -1, _id: -1 } },
       { key: { authorId: 1, createdAt: -1, _id: -1 } },
       { key: { lifecycle: 1, updatedAt: -1 } },
+      { key: { lifecycle: 1, purgeAfter: 1 } },
       { key: { "draft.categoryId": 1 } },
       { key: { "draft.tagIds": 1 } },
       { key: { "draft.seriesId": 1 } },

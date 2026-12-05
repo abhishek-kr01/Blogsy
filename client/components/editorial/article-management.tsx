@@ -15,6 +15,8 @@ import { Alert, Status } from "@/components/ui/feedback";
 import { Dialog } from "@/components/ui/overlays";
 import { accountRequest, authError } from "@/lib/auth-request";
 
+import { ArticleLifecycle } from "./advanced-actions";
+
 const statuses = {
   all: "All statuses",
   draft: "Draft",
@@ -131,13 +133,22 @@ export function ArticleList() {
             Manage private drafts and published articles in Studio.
           </p>
         </div>
-        <Link
-          href="/studio/articles/new"
-          prefetch={false}
-          className="ds-control ds-label inline-flex items-center rounded-md bg-primary px-4 text-primary-foreground"
-        >
-          New article
-        </Link>
+        <div className="flex flex-wrap items-center gap-3">
+          <Link
+            href="/studio/ideas"
+            className="ds-control ds-label inline-flex items-center rounded-md border border-input px-4"
+            prefetch={false}
+          >
+            Ideas
+          </Link>
+          <Link
+            href="/studio/articles/new"
+            prefetch={false}
+            className="ds-control ds-label inline-flex items-center rounded-md bg-primary px-4 text-primary-foreground"
+          >
+            New article
+          </Link>
+        </div>
       </header>
       <form
         method="post"
@@ -211,19 +222,28 @@ export function ArticleList() {
               className="flex flex-wrap items-center justify-between gap-4 p-4"
             >
               <div className="grid min-w-0 flex-1 gap-2">
-                <Link
-                  prefetch={false}
-                  href={"/studio/articles/" + row.id + "/edit"}
-                  className="ds-ui-heading break-words hover:underline"
-                >
-                  {row.title.trim() || "Untitled article"}
-                </Link>
+                {row.status === "archived" || row.status === "trashed" ? (
+                  <h2 className="ds-ui-heading break-words">
+                    {row.title.trim() || "Untitled article"}
+                  </h2>
+                ) : (
+                  <Link
+                    prefetch={false}
+                    href={"/studio/articles/" + row.id + "/edit"}
+                    className="ds-ui-heading break-words hover:underline"
+                  >
+                    {row.title.trim() || "Untitled article"}
+                  </Link>
+                )}
                 <div className="flex flex-wrap items-center gap-2">
                   <Status>
-                    {row.live?.hasUnpublishedChanges
-                      ? "Published with unpublished changes"
-                      : statuses[row.status]}
+                    {row.live && row.schedule
+                      ? "Published with scheduled update"
+                      : row.live?.hasUnpublishedChanges
+                        ? "Published with unpublished changes"
+                        : statuses[row.status]}
                   </Status>
+                  {row.schedule?.failure && <Status>Schedule failed</Status>}
                   <span className="ds-support">
                     {[row.category, row.series].filter(Boolean).join(" · ")}
                   </span>
@@ -232,13 +252,15 @@ export function ArticleList() {
                   Updated {new Date(row.updatedAt).toLocaleString()}
                 </p>
                 <div className="flex flex-wrap gap-3">
-                  <Link
-                    prefetch={false}
-                    href={"/studio/articles/" + row.id + "/preview"}
-                    className="underline"
-                  >
-                    Preview saved draft
-                  </Link>
+                  {row.status !== "archived" && row.status !== "trashed" && (
+                    <Link
+                      prefetch={false}
+                      href={"/studio/articles/" + row.id + "/preview"}
+                      className="underline"
+                    >
+                      Preview saved draft
+                    </Link>
+                  )}
                   {row.live && (
                     <Link
                       prefetch={false}
@@ -250,21 +272,28 @@ export function ArticleList() {
                   )}
                 </div>
               </div>
-              <Dialog
-                trigger="Duplicate draft"
-                title="Duplicate article?"
-                description="Create an independent private draft with a new slug."
-              >
-                <Button
-                  disabled={busy}
-                  onClick={(event) => {
-                    event.currentTarget.closest("dialog")?.close();
-                    void duplicate(row);
-                  }}
+              {!row.purging && (
+                <Dialog
+                  trigger="Duplicate draft"
+                  title="Duplicate article?"
+                  description="Create an independent private draft with a new slug."
                 >
-                  Duplicate
-                </Button>
-              </Dialog>
+                  <Button
+                    disabled={busy}
+                    onClick={(event) => {
+                      event.currentTarget.closest("dialog")?.close();
+                      void duplicate(row);
+                    }}
+                  >
+                    Duplicate
+                  </Button>
+                </Dialog>
+              )}
+              <ArticleLifecycle
+                row={row}
+                status={row.status}
+                changed={() => setRefresh((value) => value + 1)}
+              />
             </li>
           ))}
         </ul>

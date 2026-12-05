@@ -8,6 +8,7 @@ import { Choice, Field, Input, Select, Textarea } from "@/components/ui/fields";
 import { Alert, EmptyState, Status } from "@/components/ui/feedback";
 import { Dialog } from "@/components/ui/overlays";
 import { accountRequest, authError } from "@/lib/auth-request";
+import { WritingAssistant } from "@/components/editorial/writing-assistant";
 import {
   CollectionState,
   label,
@@ -292,6 +293,7 @@ function DraftFields({
   onSave: (event: FormEvent<HTMLFormElement>) => void;
 }) {
   const [query, setQuery] = useState("");
+  const [body, setBody] = useState(row.message);
   const [chosen, setChosen] = useState({
     id: row.articleId ?? "",
     title: row.preview?.article?.title ?? "Current article",
@@ -364,10 +366,27 @@ function DraftFields({
           id="campaign-message"
           name="message"
           rows={7}
-          defaultValue={row.message}
+          value={body}
+          onChange={(event) => setBody(event.target.value)}
           maxLength={12000}
         />
       </Field>
+      <div>
+        <WritingAssistant
+          tasks={["NEWSLETTER_EXCERPT", "SHORTEN", "SUMMARY"]}
+          capture={() => ({ stamp: body, context: "" })}
+          apply={(_task, items, source) => {
+            if (body !== source.stamp)
+              throw Error(
+                "The campaign draft changed. Reopen the assistant to review the current text.",
+              );
+            const next = [body, items[0]].filter(Boolean).join("\n\n");
+            if (next.length > 12_000)
+              throw Error("The generated text will not fit in this campaign.");
+            setBody(next);
+          }}
+        />
+      </div>
       <Button className="w-fit" type="submit">
         Save campaign draft
       </Button>

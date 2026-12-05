@@ -226,10 +226,18 @@ export async function detachCommunication(
       .limit(101)
       .toArray();
     pending ||= ids.length > 100;
-    await items.deleteMany(
-      { _id: { $in: ids.slice(0, 100).map(({ _id }) => _id) } },
-      { session },
-    );
+    const batch = ids.slice(0, 100).map(({ _id }) => _id);
+    if (collection === "suggestions" && batch.length)
+      await db.collection("editorialIdeas").updateMany(
+        { suggestionId: { $in: batch } },
+        {
+          $unset: { suggestionId: "" },
+          $inc: { version: 1 },
+          $currentDate: { updatedAt: true },
+        },
+        { session },
+      );
+    await items.deleteMany({ _id: { $in: batch } }, { session });
   }
   return pending;
 }

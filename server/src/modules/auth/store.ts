@@ -52,6 +52,7 @@ export type Session = {
 export type Purpose = "VERIFY_EMAIL" | "RESET_PASSWORD" | "CHANGE_EMAIL";
 export type Operation = "email" | "delete" | "link" | "logout-all";
 export type AdminOperation =
+  | "article-purge"
   | "admin-password"
   | "admin-recovery-codes"
   | "admin-re-enroll"
@@ -76,7 +77,9 @@ export type AuthToken = {
 };
 
 export type MailJob = {
-  type: "MAIL_AUTH" | "ACCOUNT_DELETE" | "MEDIA_CLEANUP";
+  type: "MAIL_AUTH" | "ACCOUNT_DELETE" | "MEDIA_CLEANUP" | "ARTICLE_PUBLISH";
+  articleId?: mongo.ObjectId;
+  revisionId?: mongo.ObjectId;
   assetId?: mongo.ObjectId;
   businessKey: string;
   payload?: {
@@ -228,6 +231,10 @@ export async function migrateAuth(db: mongo.Db) {
     ]),
     jobs.createIndexes([
       { key: { businessKey: 1 }, unique: true },
+      {
+        key: { type: 1, articleId: 1 },
+        partialFilterExpression: { type: "ARTICLE_PUBLISH" },
+      },
       { key: { state: 1, runAt: 1, _id: 1 } },
       { key: { state: 1, leaseUntil: 1 } },
       { key: { expiresAt: 1 }, expireAfterSeconds: 0 },

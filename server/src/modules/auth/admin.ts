@@ -246,6 +246,7 @@ export function administrator(
   }
 
   return {
+    consumeProof: takeProof,
     async password(email: string, password: string) {
       secureKey();
       const user = await users.findOne({ ...eligible, emailNormalized: email });

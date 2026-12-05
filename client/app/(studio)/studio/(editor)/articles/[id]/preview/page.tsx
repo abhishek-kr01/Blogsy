@@ -62,8 +62,17 @@ export default async function PreviewArticle({
   }
   const { id } = await params;
   if (!/^[a-f0-9]{24}$/.test(id) || !(await currentOwner())) notFound();
-  const preview = await ownerQuery<PreviewDraft>("articles/" + id + "/preview");
+  const { revision } = await searchParams;
+  if (
+    revision !== undefined &&
+    (typeof revision !== "string" || !/^[a-f0-9]{24}$/.test(revision))
+  )
+    notFound();
+  const preview = await ownerQuery<PreviewDraft>(
+    "articles/" + id + (revision ? "/revisions/" + revision : "/preview"),
+  );
   if (!preview) {
+    if (revision) notFound();
     const draft = await ownerQuery<{ draftVersion: number }>("articles/" + id);
     if (!draft) notFound();
     return (

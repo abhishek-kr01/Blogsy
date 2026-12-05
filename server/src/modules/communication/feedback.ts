@@ -72,7 +72,6 @@ function suggestionView({
   updatedAt,
   responses,
   articleId,
-  ideaId,
 }: mongo.WithId<Suggestion>) {
   return {
     type,
@@ -85,7 +84,6 @@ function suggestionView({
     responses,
     id: String(_id),
     articleId: articleId?.toHexString(),
-    ideaId: ideaId?.toHexString(),
   };
 }
 function contactView({
@@ -155,7 +153,21 @@ export function feedback(db: mongo.Db) {
         ...(userId ? { userId } : {}),
       });
       if (!row) throw missing();
-      return suggestionView(row);
+      let articleUnavailable = false;
+      if (row.articleId) {
+        try {
+          await library(db).liveArticle(row.articleId);
+        } catch (error) {
+          if (!(error instanceof AccountError) || error.status !== 404)
+            throw error;
+          articleUnavailable = true;
+        }
+      }
+      return {
+        ...suggestionView(row),
+        ...(articleUnavailable ? { articleUnavailable: true } : {}),
+        ...(!userId && row.ideaId ? { ideaId: String(row.ideaId) } : {}),
+      };
     },
     async update(
       actor: Id,

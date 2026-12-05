@@ -34,6 +34,8 @@ import { MetadataFields } from "./draft-metadata";
 import { AssetImage } from "./asset-image";
 import { MediaPicker } from "./media-library";
 import { PublicationActions } from "./publication-actions";
+import { ScheduleActions } from "./advanced-actions";
+import { WritingAssistant } from "./writing-assistant";
 import "./draft-editor.css";
 
 const Callout = Node.create({
@@ -475,6 +477,28 @@ function DraftWorkspace({ initial }: { initial: DraftRecord }) {
     );
   }
 
+  function updatePublication(current: DraftRecord) {
+    setConfirmed((previous) => {
+      if ((current.generation ?? 0) < (previous.generation ?? 0))
+        return previous;
+      return {
+        ...previous,
+        generation: current.generation,
+        schedule: current.schedule,
+        lifecycle: current.lifecycle,
+        live: current.live && {
+          ...current.live,
+          hasUnpublishedChanges:
+            current.live.hasUnpublishedChanges ||
+            current.draftVersion !== previous.draftVersion,
+        },
+      };
+    });
+  }
+
+  const publicationReady = !dirty && state === "saved" && !retryCheckpoint;
+  const writingStamp = () =>
+    confirmed.draftVersion + ":" + comparable(latest.current);
   return (
     <EditorShell
       mode="edit"
@@ -494,22 +518,7 @@ function DraftWorkspace({ initial }: { initial: DraftRecord }) {
             <PublicationActions
               article={confirmed}
               ready={!dirty && state === "saved" && !retryCheckpoint}
-              onChange={(current) =>
-                setConfirmed((previous) => {
-                  if ((current.generation ?? 0) < (previous.generation ?? 0))
-                    return previous;
-                  return {
-                    ...previous,
-                    generation: current.generation,
-                    live: current.live && {
-                      ...current.live,
-                      hasUnpublishedChanges:
-                        current.live.hasUnpublishedChanges ||
-                        current.draftVersion !== previous.draftVersion,
-                    },
-                  };
-                })
-              }
+              onChange={updatePublication}
               category={
                 options.categories.find(
                   (item) => item.id === confirmed.draft.categoryId,
@@ -524,6 +533,15 @@ function DraftWorkspace({ initial }: { initial: DraftRecord }) {
                 )?.name
               }
             />
+            {publicationReady && (
+              <Link
+                href={"/studio/articles/" + initial.id + "/revisions"}
+                prefetch={false}
+                className="ds-control ds-label inline-flex items-center rounded-md border border-input px-4"
+              >
+                Revision history
+              </Link>
+            )}
             {!dirty && state === "saved" ? (
               <Link
                 href={"/studio/articles/" + initial.id + "/preview"}
@@ -562,6 +580,102 @@ function DraftWorkspace({ initial }: { initial: DraftRecord }) {
       }}
     >
       <div className="grid min-w-0 gap-4">
+        <div className="flex flex-wrap items-start gap-3">
+          <ScheduleActions
+            article={confirmed}
+            ready={publicationReady}
+            onChange={updatePublication}
+          />
+          {editor && (
+            <WritingAssistant
+              disabled={!publicationReady}
+              tasks={[
+                "REWRITE",
+                "GRAMMAR",
+                "EXPAND",
+                "SHORTEN",
+                "SUMMARY",
+                "TITLES",
+                "OUTLINE",
+                "DRAFT",
+                "IDEAS",
+                "SEO",
+                "TAGS",
+                "NEWSLETTER_EXCERPT",
+              ]}
+              replaceSelection
+              capture={() => {
+                const { from, to } = editor.state.selection;
+                return {
+                  context: editor.state.doc
+                    .textBetween(from, to, "\n")
+                    .slice(0, 14_000),
+                  stamp: writingStamp(),
+                  from,
+                  to,
+                  articleId: confirmed.id,
+                  draftVersion: confirmed.draftVersion,
+                };
+              }}
+              apply={(task, items, source, replace) => {
+                if (
+                  source.stamp !== writingStamp() ||
+                  source.from === undefined ||
+                  source.to === undefined ||
+                  editor.state.selection.from !== source.from ||
+                  editor.state.selection.to !== source.to
+                )
+                  throw Error(
+                    "The draft or selection changed. Reopen the assistant to review the current text.",
+                  );
+                if (task === "TITLES") {
+                  edit("title", items[0]!);
+                  return;
+                }
+                if (task === "SEO") {
+                  edit("seo", {
+                    ...latest.current.seo,
+                    title: items[0]!,
+                    description: items[1]!,
+                  });
+                  return;
+                }
+                if (task === "TAGS") {
+                  const name = items[0]!.toLowerCase();
+                  const tag = options.tags.find(
+                    (entry) =>
+                      entry.active && entry.name.toLowerCase() === name,
+                  );
+                  if (!tag)
+                    throw Error(
+                      "That tag is not in the current taxonomy. Review tags in Article settings.",
+                    );
+                  if (!latest.current.tagIds.includes(tag.id)) {
+                    if (latest.current.tagIds.length >= 20)
+                      throw Error("Remove a tag before adding another.");
+                    edit("tagIds", [...latest.current.tagIds, tag.id]);
+                  }
+                  return;
+                }
+                const content = items
+                  .flatMap((item) => item.split(/\r?\n/))
+                  .filter((line) => line.trim())
+                  .map((text) => ({
+                    type: "paragraph",
+                    content: [{ type: "text", text }],
+                  }));
+                const position = replace
+                  ? { from: source.from, to: source.to }
+                  : source.to;
+                if (!editor.commands.insertContentAt(position, content))
+                  throw Error(
+                    "This text cannot be inserted into the current selection.",
+                  );
+              }}
+            />
+          )}
+        </div>
+
         <Field id="draft-title" label="Title">
           <Input
             id="draft-title"
@@ -626,6 +740,22 @@ export function EditDraft({ id }: { id: string }) {
       active = false;
     };
   }, [id, retry]);
+  if (result?.lifecycle && result.lifecycle !== "ACTIVE")
+    return (
+      <EditorShell mode="edit" live={{}}>
+        <Alert
+          tone="error"
+          title={
+            result.purging
+              ? "Permanent deletion is in progress."
+              : "Restore the article from Studio Articles to edit it."
+          }
+        />
+        <Link href="/studio/articles" className="underline">
+          Back to articles
+        </Link>
+      </EditorShell>
+    );
   if (result) return <DraftWorkspace key={id} initial={result} />;
   return (
     <EditorShell

@@ -37,6 +37,19 @@ import type { GoogleProvider } from "./google.ts";
 import { editorial } from "../editorial/service.ts";
 import { publication } from "../editorial/publication.ts";
 import {
+  scheduleInput,
+  scheduleAction,
+  scheduling,
+} from "../editorial/scheduling.ts";
+import { requestArticlePurge, restoreArticle } from "../editorial/lifecycle.ts";
+import { ideaInput, ideaUpdate, ideaQuery, ideas } from "../editorial/ideas.ts";
+import {
+  generateWriting,
+  reserveWriting,
+  writingInput,
+  type WritingProvider,
+} from "../editorial/writing.ts";
+import {
   mediaCapacity,
   mediaService,
   type MediaRuntime,
@@ -129,6 +142,7 @@ type AuthHttp = {
   secure: boolean;
   settings: AuthSettings;
   googleProvider?: GoogleProvider;
+  writingProvider?: WritingProvider;
 };
 
 export function authRouter({
@@ -138,6 +152,7 @@ export function authRouter({
   secure,
   settings,
   googleProvider,
+  writingProvider,
 }: AuthHttp) {
   const router = express.Router();
   const withMediaCapacity = mediaCapacity(media);
@@ -261,6 +276,7 @@ export function authRouter({
 
   const parse = express.json({ limit: "4kb", strict: true });
   const parseDraft = express.json({ limit: "640kb", strict: true });
+  const parseEditorialText = express.json({ limit: "96kb", strict: true });
   function mutation<T extends z.ZodType>(
     path: string,
     schema: T,
@@ -271,7 +287,7 @@ export function authRouter({
       response: Response,
     ) => Promise<unknown>,
     method: "post" | "patch" | "delete" | "put" = "post",
-    body: boolean | "multipart" = false,
+    body: boolean | "multipart" | "editorial-text" = false,
   ) {
     router[method](
       path.startsWith("/") ? path : "/auth/" + path,
@@ -311,14 +327,17 @@ export function authRouter({
             "Request could not be verified.",
           );
         response.locals.authContext = context;
-        if (body === true) await owner(context, request);
+        if (body === true || body === "editorial-text")
+          await owner(context, request);
         next();
       },
       body === "multipart"
         ? (_request, _response, next) => next()
-        : body
-          ? parseDraft
-          : parse,
+        : body === "editorial-text"
+          ? parseEditorialText
+          : body
+            ? parseDraft
+            : parse,
       async (request, response) => {
         const parsed = schema.safeParse(
           body === "multipart" ? {} : request.body,
@@ -543,6 +562,7 @@ export function authRouter({
   const empty = z.object({}).strict();
   const code = z.string().regex(/^\d{6}$/);
   const adminOperations = z.enum([
+    "article-purge",
     "admin-password",
     "admin-recovery-codes",
     "admin-re-enroll",
@@ -1036,6 +1056,266 @@ export function authRouter({
           input.expectedGeneration,
         ),
       ),
+  );
+  function studioMutation<T extends z.ZodType>(
+    path: string,
+    schema: T,
+    handler: (
+      input: z.output<T>,
+      context: Context,
+      request: Request,
+      actor: NonNullable<Awaited<ReturnType<typeof owner>>>,
+      session: mongo.ClientSession,
+    ) => Promise<unknown>,
+    method: "post" | "patch" | "delete" = "post",
+    largerBody = false,
+    status = 200,
+  ) {
+    mutation(
+      path,
+      schema,
+      async (input, context, request, response) => {
+        const actor = await owner(context, request);
+        const result = await service(context).transaction(async (session) => {
+          if (!(await guardAdminSession(context.db, actor, session)))
+            throw accountRequired();
+          return handler(input, context, request, actor, session);
+        });
+        return status === 204
+          ? response.sendStatus(status)
+          : success(response, result, status);
+      },
+      method,
+      largerBody ? "editorial-text" : false,
+    );
+  }
+  const generation = z.number().int().nonnegative();
+  studioMutation(
+    "/admin/articles/:id/schedule",
+    scheduleInput,
+    (input, context, request, actor, session) =>
+      scheduling(context.db, context.client).set(
+        editorialId(request),
+        actor.user._id,
+        input,
+        session,
+      ),
+  );
+  studioMutation(
+    "/admin/articles/:id/schedule/action",
+    scheduleAction,
+    (input, context, request, actor, session) =>
+      scheduling(context.db, context.client).control(
+        editorialId(request),
+        actor.user._id,
+        input,
+        session,
+      ),
+  );
+  studioMutation(
+    "/admin/articles/:id/schedule",
+    empty,
+    (_input, context, request, actor, session) => {
+      const expected = /^"(\d+)"$/.exec(request.get("If-Match") ?? "");
+      const parsed = generation.safeParse(
+        expected ? Number(expected[1]) : undefined,
+      );
+      if (!parsed.success)
+        throw new AccountError(
+          428,
+          "SCHEDULE_PRECONDITION",
+          "Refresh the schedule before canceling it.",
+        );
+      return scheduling(context.db, context.client).control(
+        editorialId(request),
+        actor.user._id,
+        { expectedGeneration: parsed.data, confirm: true, action: "CANCEL" },
+        session,
+      );
+    },
+    "delete",
+    false,
+    204,
+  );
+  for (const action of ["archive", "trash"] as const) {
+    mutation(
+      "/admin/articles/:id/" + action,
+      z
+        .object({
+          expectedDraftVersion: draftVersion,
+          expectedGeneration: generation,
+          confirm: z.literal(true),
+        })
+        .strict(),
+      async (input, context, request, response) =>
+        success(
+          response,
+          await (
+            await publishFor(context, request)
+          ).unpublish(
+            editorialId(request),
+            input.expectedDraftVersion,
+            input.expectedGeneration,
+            action === "archive" ? "ARCHIVE" : "TRASH",
+          ),
+        ),
+    );
+  }
+  studioMutation(
+    "/admin/articles/:id/restore",
+    z
+      .object({ expectedGeneration: generation, confirm: z.literal(true) })
+      .strict(),
+    (input, context, request, actor, session) =>
+      restoreArticle(
+        context.db,
+        actor.user._id,
+        editorialId(request),
+        input.expectedGeneration,
+        session,
+      ),
+  );
+  studioMutation(
+    "/admin/articles/:id",
+    z
+      .object({
+        expectedGeneration: generation,
+        confirm: z.literal("DELETE"),
+        proof: verificationToken,
+      })
+      .strict(),
+    async (input, context, request, actor, session) => {
+      await admin(context).consumeProof(
+        actor,
+        "article-purge",
+        input.proof,
+        session,
+      );
+      return requestArticlePurge(
+        context.db,
+        actor.user._id,
+        editorialId(request),
+        input.expectedGeneration,
+        session,
+      );
+    },
+    "delete",
+    false,
+    202,
+  );
+  editorialGet("/admin/articles/:id/revisions", (articles, request) =>
+    articles.revisionList(editorialId(request), query(paging, request)),
+  );
+  editorialGet("/admin/articles/:id/revisions/:revision", (articles, request) =>
+    articles.preview(editorialId(request), revisionParam(request)),
+  );
+  function revisionParam(request: Request) {
+    const parsed = objectId.safeParse(request.params.revision);
+    if (!parsed.success)
+      throw new AccountError(404, "NOT_FOUND", "This revision is unavailable.");
+    return new mongo.ObjectId(parsed.data);
+  }
+  studioMutation(
+    "/admin/articles/:id/revisions/:revision/restore",
+    z
+      .object({ expectedDraftVersion: draftVersion, confirm: z.literal(true) })
+      .strict(),
+    (input, context, request, actor, session) =>
+      editorial(context.db, context.client, actor.user._id).restoreRevision(
+        editorialId(request),
+        revisionParam(request),
+        input.expectedDraftVersion,
+        session,
+      ),
+  );
+  router.get("/admin/ideas", noStore, async (request, response) => {
+    const context = await database();
+    if (!context) return unavailable(response);
+    const actor = await owner(context, request);
+    return success(
+      response,
+      await ideas(context.db, context.client, actor.user._id).list(
+        query(ideaQuery, request),
+      ),
+    );
+  });
+  studioMutation(
+    "/admin/ideas",
+    ideaInput,
+    (input, context, _request, actor, session) =>
+      ideas(context.db, context.client, actor.user._id).create(input, session),
+    "post",
+    true,
+  );
+  studioMutation(
+    "/admin/ideas/:id",
+    ideaUpdate,
+    (input, context, request, actor, session) =>
+      ideas(context.db, context.client, actor.user._id).edit(
+        editorialId(request),
+        input,
+        session,
+      ),
+    "patch",
+    true,
+  );
+  studioMutation(
+    "/admin/ideas/:id/convert",
+    z.object({ expectedVersion: draftVersion }).strict(),
+    (input, context, request, actor, session) =>
+      ideas(context.db, context.client, actor.user._id).draft(
+        editorialId(request),
+        input.expectedVersion,
+        session,
+      ),
+  );
+  studioMutation(
+    "/admin/feedback/:id/convert",
+    empty,
+    (_input, context, request, actor, session) =>
+      ideas(context.db, context.client, actor.user._id).fromSuggestion(
+        editorialId(request),
+        session,
+      ),
+  );
+  mutation(
+    "/admin/ai/writing",
+    writingInput,
+    async (input, context, request, response) => {
+      const actor = await owner(context, request);
+      if (!writingProvider)
+        throw new AccountError(
+          503,
+          "AI_UNAVAILABLE",
+          "Writing assistance is not configured.",
+        );
+      const reservation = await service(context).transaction(
+        async (session) => {
+          if (!(await guardAdminSession(context.db, actor, session)))
+            throw accountRequired();
+          return reserveWriting(
+            context.db,
+            actor.user._id,
+            input.articleId ? new mongo.ObjectId(input.articleId) : undefined,
+            input,
+            writingProvider,
+            session,
+          );
+        },
+      );
+      return success(
+        response,
+        await generateWriting(
+          context.db,
+          actor.user._id,
+          reservation,
+          input,
+          writingProvider,
+        ),
+      );
+    },
+    "post",
+    "editorial-text",
   );
   router.get("/admin/series/:id/order", noStore, async (request, response) => {
     const context = await database();

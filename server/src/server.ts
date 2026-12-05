@@ -20,6 +20,7 @@ const [
   { publicHttp },
   { migrateCommunity },
   { migrateCommunication },
+  { loadWritingProvider },
 ] = await Promise.all([
   import("./app.ts"),
   import("./config/database.ts"),
@@ -33,6 +34,7 @@ const [
   import("./modules/editorial/public-http.ts"),
   import("./modules/community/store.ts"),
   import("./modules/communication/store.ts"),
+  import("./modules/editorial/writing.ts"),
 ]);
 const media = mediaSettings(process.env);
 if (
@@ -177,6 +179,8 @@ try {
       origin: env.origin,
       secure: env.appEnv === "prod",
       settings: authSettings,
+      writingProvider:
+        env.appEnv === "test" ? undefined : loadWritingProvider(process.env),
       media,
     }),
     render: (request, response) => handle(request, response),
