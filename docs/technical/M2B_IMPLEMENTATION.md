@@ -72,6 +72,10 @@ Reviewed 20 approved HTML exports and reused M1 shell, field and feedback compon
 - **P2, fixed.** The deletion guard now covers Google requests initiated while cleanup is pending. An exhausted cleanup enters NEEDS_REVIEW and retains its recovery reference.
 - **P2, fixed.** Google reauthentication rejects a signed authentication time that is implausibly far in the future. A callback or account selection alone provides no recent-action proof.
 
+### Hosted CI and closure
+
+M2B is complete on `dev`. Foundation CI passed for `561a9398880cb9808a22038bca8b152dc274d697`, including clean installation, Gitleaks, dependency audit, formatting, ESLint, strict TypeScript, unit tests, an isolated MongoDB replica set, integration tests, production build, and Playwright. Test counts above are from local runs. Live provider and release checks remain open. [Hosted Foundation CI](https://github.com/abhishek-kr01/Blogsy/actions/runs/47488506782)
+
 ## Changed files
 
 **Created**
