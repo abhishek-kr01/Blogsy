@@ -1,3 +1,4 @@
+import { countGrowth } from "../administration/growth.ts";
 import { mongo } from "mongoose";
 import { AccountError } from "../auth/account.ts";
 import {
@@ -101,6 +102,7 @@ export function subscriptions(db: mongo.Db, settings: AuthSettings) {
         { session },
       );
       if (!result.modifiedCount) throw invalid();
+      await countGrowth(db, "subscribersConfirmed", new Date(), session);
     },
     async unsubscribe(raw: string, session: mongo.ClientSession) {
       const match = /^([a-f0-9]{24})\.(\d{1,15})\.([\w-]{43})$/.exec(raw);
@@ -116,7 +118,7 @@ export function subscriptions(db: mongo.Db, settings: AuthSettings) {
         )
       )
         throw invalid();
-      await subscribers.updateOne(
+      const stopped = await subscribers.updateOne(
         {
           _id: new mongo.ObjectId(match[1]),
           version: Number(match[2]),
@@ -128,6 +130,8 @@ export function subscriptions(db: mongo.Db, settings: AuthSettings) {
         },
         { session },
       );
+      if (stopped.modifiedCount)
+        await countGrowth(db, "activeSubscriptionsEnded", new Date(), session);
     },
     async mine(user: User) {
       if (!user.emailVerifiedAt) return { status: "UNVERIFIED" };
@@ -141,7 +145,7 @@ export function subscriptions(db: mongo.Db, settings: AuthSettings) {
       session: mongo.ClientSession,
       scrub = false,
     ) {
-      await subscribers.updateOne(
+      const previous = await subscribers.findOneAndUpdate(
         {
           addressKey: addressKey(settings, email),
           ...(scrub ? {} : { status: { $in: ["PENDING", "ACTIVE"] } }),
@@ -170,6 +174,8 @@ export function subscriptions(db: mongo.Db, settings: AuthSettings) {
         ],
         { session },
       );
+      if (previous?.status === "ACTIVE")
+        await countGrowth(db, "activeSubscriptionsEnded", new Date(), session);
     },
     async list(
       page: { page: number; limit: number },

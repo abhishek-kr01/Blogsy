@@ -5,6 +5,10 @@ import pino from "pino";
 import request from "supertest";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { createApp } from "../../src/app.ts";
+import {
+  migrateMetrics,
+  recordView,
+} from "../../src/modules/administration/metrics.ts";
 import { administrator } from "../../src/modules/auth/admin.ts";
 import { digest } from "../../src/modules/auth/crypto.ts";
 import { authRouter } from "../../src/modules/auth/http.ts";
@@ -115,6 +119,7 @@ beforeAll(async () => {
   await migrateMedia(db);
   await migrateCommunity(db);
   await migrateCommunication(db);
+  await migrateMetrics(db);
   owner = await provisionOwner(db, client, settings, { email, password });
   const admin = administrator(db, client, settings);
   const challenge = (await admin.password(email, password))!;
@@ -1007,4 +1012,318 @@ it("authorizes and bounds AI requests and returns validated results without edit
   providerOutput = '{"items":[]}';
   expect((await send("post", "/admin/ai/writing", body)).status).toBe(502);
   expect((await send("post", "/admin/ai/writing", body)).status).toBe(429);
+});
+
+const getStudio = (path: string, identity = session) =>
+  request(app)
+    .get("/api/v1" + path)
+    .set("Cookie", identity);
+
+it("deduplicates eligible article views and keeps analytics aggregate and live-only where required", async () => {
+  for (const identity of [reader, restricted, ""])
+    expect((await getStudio("/admin/analytics", identity)).status).toBe(401);
+  expect((await getStudio("/admin/analytics?from=2020-01-01")).status).toBe(
+    422,
+  );
+  const row = await newDraft();
+  const id = new mongo.ObjectId(row.id);
+  const endpoint = "/api/v1/articles/" + id + "/view";
+  const view = (agent: string, website = origin) =>
+    request(app).post(endpoint).set({
+      Origin: website,
+      "User-Agent": agent,
+      "Sec-Fetch-Site": "same-origin",
+    });
+  expect((await view("Mozilla/5.0", "https://other.example.test")).status).toBe(
+    403,
+  );
+  expect((await view("Mozilla/5.0")).status).toBe(204);
+  const category = await send(
+    "post",
+    "/admin/categories",
+    tax("Metrics topic", "metrics-topic"),
+  );
+  const saved = await update(row, {
+    title: "Measured article",
+    categoryId: category.body.data.id,
+    editorJson: {
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          content: [{ type: "text", text: "Measured content." }],
+        },
+      ],
+    },
+  });
+  expect(saved.status).toBe(200);
+  const published = await send("post", api + "/" + id + "/publish", {
+    expectedDraftVersion: saved.body.data.draftVersion,
+    requestKey: randomUUID(),
+    confirm: true,
+  });
+  expect(published.status).toBe(200);
+  const results = await Promise.all([
+    view("Mozilla/5.0"),
+    view("Mozilla/5.0"),
+    view("ExampleCrawler/1.0"),
+  ]);
+  expect(results.map(({ status }) => status)).toEqual([204, 204, 204]);
+  const now = new Date();
+  await recordView(
+    db,
+    client,
+    settings.rateKey,
+    id,
+    "192.0.2.10",
+    "Mozilla/5.0",
+    now,
+  );
+  await recordView(
+    db,
+    client,
+    settings.rateKey,
+    id,
+    "192.0.2.20",
+    "Mozilla/5.0",
+    now,
+  );
+  const readerId = (await authCollections(db).users.findOne({
+    role: "READER",
+  }))!._id;
+  const community = communityCollections(db);
+  await community.reactions.insertOne({
+    userId: readerId,
+    targetType: "ARTICLE",
+    targetId: id,
+    kind: "LIKE",
+    createdAt: now,
+  });
+  await community.bookmarks.insertOne({
+    userId: readerId,
+    articleId: id,
+    createdAt: now,
+  });
+  await community.comments.insertOne({
+    authorId: readerId,
+    authorRoleSnapshot: "READER",
+    articleId: id,
+    rootId: null,
+    status: "APPROVED",
+    visibleText: "Fixture comment",
+    version: 1,
+    createdAt: now,
+    approvedAt: now,
+  });
+  const report = await getStudio("/admin/analytics");
+  expect(report.status).toBe(200);
+  expect(report.body.data).toMatchObject({
+    views: 2,
+    likes: 1,
+    bookmarks: 1,
+    comments: 1,
+  });
+  expect(report.body.data.topArticles).toEqual([
+    expect.objectContaining({ title: "Measured article", views: 2 }),
+  ]);
+  expect(report.body.data.categoryTopics).toEqual([
+    expect.objectContaining({ name: "Metrics topic", views: 2 }),
+  ]);
+  expect(JSON.stringify(report.body.data)).not.toContain(String(readerId));
+  expect(
+    JSON.stringify(await db.collection("viewDedupe").find().toArray()),
+  ).not.toContain("192.0.2.");
+  const withdrawn = await send("post", api + "/" + id + "/archive", {
+    expectedDraftVersion: saved.body.data.draftVersion,
+    expectedGeneration: published.body.data.generation,
+    confirm: true,
+  });
+  expect(withdrawn.status).toBe(200);
+  expect((await getStudio("/admin/analytics")).body.data).toMatchObject({
+    views: 2,
+    topArticles: [],
+    likes: 0,
+    bookmarks: 0,
+    comments: 0,
+  });
+  expect((await getStudio("/publication/popular", "")).body.data.items).toEqual(
+    [],
+  );
+});
+
+async function studioProof(operation: "reader-status" | "retry-job") {
+  const { sessions, users, tokens } = authCollections(db);
+  const [ownerSession, user] = await Promise.all([
+    sessions.findOne({ tokenDigest: digest(session.split("=")[1]!) }),
+    users.findOne({ _id: owner }),
+  ]);
+  const proof = randomBytes(32).toString("base64url");
+  await tokens.insertOne({
+    _id: new mongo.ObjectId(),
+    userId: owner,
+    sessionId: ownerSession!._id,
+    tokenDigest: digest(proof),
+    purpose: "REAUTH",
+    operation,
+    enrollmentVersion: user!.mfa!.version,
+    authVersion: user!.authVersion,
+    attemptCount: 0,
+    createdAt: new Date(),
+    updatedAt: new Date(),
+    expiresAt: new Date(Date.now() + 60_000),
+  });
+  return proof;
+}
+
+it("protects reader management and invalidates old sessions across suspension and restoration", async () => {
+  const listing = await getStudio(
+    "/admin/readers?q=editorial-reader@example.test",
+  );
+  expect(listing.status).toBe(200);
+  expect(listing.body.data.total).toBe(1);
+  const account = listing.body.data.items[0];
+  const path = "/admin/readers/" + account.id;
+  expect((await getStudio(path, reader)).status).toBe(401);
+  const reason = "POLICY_REVIEW";
+  expect(
+    (await send("post", path + "/suspend", { reason, confirm: true })).status,
+  ).toBe(422);
+  const proof = await studioProof("reader-status");
+  expect(
+    (await send("post", path + "/suspend", { reason, confirm: true, proof }))
+      .status,
+  ).toBe(200);
+  expect((await getStudio("/me", reader)).status).toBe(401);
+  expect(
+    (await getStudio("/admin/readers?filter=suspended")).body.data.items[0]
+      .status,
+  ).toBe("SUSPENDED");
+  expect(
+    (await send("post", path + "/restore", { reason, confirm: true, proof }))
+      .status,
+  ).toBe(403);
+  expect(
+    (
+      await send("post", path + "/restore", {
+        reason,
+        confirm: true,
+        proof: await studioProof("reader-status"),
+      })
+    ).status,
+  ).toBe(200);
+  expect((await getStudio("/me", reader)).status).toBe(401);
+  const activity = await getStudio("/admin/activity?entity=READER");
+  expect(
+    activity.body.data.items.map((item: { action: string }) => item.action),
+  ).toEqual(expect.arrayContaining(["READER_RESTORED", "READER_SUSPENDED"]));
+  expect(JSON.stringify(activity.body.data)).not.toContain(account.email);
+  expect(JSON.stringify(activity.body.data)).not.toContain(proof);
+});
+
+it("applies versioned publication settings and exposes only approved public fields", async () => {
+  const response = await getStudio("/admin/settings");
+  const { value, version } = response.body.data;
+  expect((await getStudio("/admin/settings", restricted)).status).toBe(401);
+  const update = (settings: object, expectedVersion = version) =>
+    send("patch", "/admin/settings", { settings, expectedVersion });
+  expect(
+    (
+      await update({
+        ...value,
+        supportUrl: "https://reader:password@example.test",
+      })
+    ).status,
+  ).toBe(422);
+  expect(
+    (await update({ ...value, providerKey: "forbidden-fixture" })).status,
+  ).toBe(422);
+  const saved = await update({
+    ...value,
+    name: "Measured Blog",
+    authorBio: "Approved public profile",
+    aiDailyLimit: 1,
+    commentsEnabled: false,
+    pages: { ...value.pages, about: "Approved about text" },
+  });
+  expect(saved.status).toBe(200);
+  expect((await update(value)).status).toBe(409);
+  const publicView = await getStudio("/publication/settings", "");
+  expect(publicView.body.data).toMatchObject({
+    name: "Measured Blog",
+    authorBio: "Approved public profile",
+    pages: { about: "Approved about text" },
+  });
+  expect(publicView.body.data.aiDailyLimit).toBeUndefined();
+  expect(publicView.body.data.optionalCommunityEmail).toBeUndefined();
+  expect((await newDraft()).draft.commentsEnabled).toBe(false);
+});
+
+it("redacts job payloads and allows only proven safe retries", async () => {
+  const jobs = authCollections(db).jobs;
+  const now = new Date(),
+    assetId = new mongo.ObjectId();
+  const base = {
+    state: "NEEDS_REVIEW" as const,
+    attempts: 5,
+    maxAttempts: 5,
+    generation: 1,
+    runAt: now,
+    createdAt: now,
+    updatedAt: now,
+    deliverBy: now,
+  };
+  const uncertain = await jobs.insertOne({
+    ...base,
+    type: "MAIL_AUTH",
+    businessKey: "private-business-key-for-test",
+    lastError: "private-email-address@example.test",
+  });
+  const media = await jobs.insertOne({
+    ...base,
+    type: "MEDIA_CLEANUP",
+    assetId,
+    businessKey: "media:" + assetId,
+  });
+  await mediaCollections(db).assets.insertOne({
+    _id: assetId,
+    uploaderId: owner,
+    purpose: "ARTICLE",
+    originalName: "cleanup.webp",
+    status: "DELETING",
+    privateKey: "fixture/storage/key",
+    derivatives: [],
+    publicDerivatives: [],
+    bytes: 1,
+    defaultAlt: "",
+    caption: "",
+    referenceVersion: 1,
+    createdAt: now,
+    updatedAt: now,
+  });
+  const listed = await getStudio("/admin/jobs?state=NEEDS_REVIEW");
+  expect(listed.status).toBe(200);
+  expect(JSON.stringify(listed.body.data)).not.toMatch(
+    /private-business-key-for-test|private-email-address/,
+  );
+  const retry = (id: mongo.ObjectId, proof: string) =>
+    send("post", "/admin/jobs/" + id + "/retry", {
+      reason: "RECOVERY",
+      expectedUpdatedAt: now.toISOString(),
+      confirm: true,
+      proof,
+    });
+  const proof = await studioProof("retry-job");
+  expect((await retry(uncertain.insertedId, proof)).status).toBe(409);
+  expect((await jobs.findOne({ _id: uncertain.insertedId }))?.state).toBe(
+    "NEEDS_REVIEW",
+  );
+  expect((await retry(media.insertedId, proof)).status).toBe(200);
+  expect((await jobs.findOne({ _id: media.insertedId }))?.state).toBe("READY");
+  expect(
+    (await send("post", "/admin/jobs/reconcile", { confirm: true }, restricted))
+      .status,
+  ).toBe(401);
+  expect(
+    (await send("post", "/admin/jobs/reconcile", { confirm: true })).status,
+  ).toBe(200);
 });

@@ -1,3 +1,4 @@
+import { countGrowth } from "../administration/growth.ts";
 import { safeReaderReturn } from "@blogsy/shared";
 import type { ReaderAccount } from "@blogsy/shared";
 import mongoose from "mongoose";
@@ -400,6 +401,7 @@ export function createAuthService(
           { session },
         );
         if (!updated.modifiedCount) return false;
+        await countGrowth(db, "readersVerified", now, session);
         await tokens.updateMany(
           {
             userId: token.userId,
@@ -430,7 +432,7 @@ export function createAuthService(
           { session },
         );
         if (!token) return false;
-        const updated = await users.updateOne(
+        const previous = await users.findOneAndUpdate(
           {
             _id: token.userId,
             authVersion: token.authVersion,
@@ -451,7 +453,9 @@ export function createAuthService(
           ],
           { session },
         );
-        if (!updated.modifiedCount) return false;
+        if (!previous) return false;
+        if (!previous.emailVerifiedAt)
+          await countGrowth(db, "readersVerified", now, session);
         await tokens.updateMany(
           {
             userId: token.userId,

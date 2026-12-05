@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { currentOwner } from "@/lib/current-owner";
 import { CommunityModeration } from "@/components/experience/community-moderation";
+import { ReaderManagement } from "@/components/admin/operations";
 import { StudioFeedback } from "@/components/experience/feedback";
 import Link from "next/link";
 
@@ -52,6 +53,8 @@ export default async function CommunityPage({
           contact={section === "contact"}
           item={selected}
         />
+      ) : section === "readers" ? (
+        <ReaderManagement />
       ) : (
         <CommunityModeration
           key={section + String(comment)}

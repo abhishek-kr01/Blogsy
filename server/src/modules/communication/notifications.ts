@@ -1,3 +1,4 @@
+import { readSettings } from "../administration/settings.ts";
 import type { mongo } from "mongoose";
 import { day } from "../auth/crypto.ts";
 import { authCollections } from "../auth/store.ts";
@@ -43,7 +44,7 @@ export async function notify(
       },
       { session },
     );
-    if (user)
+    if (user && (await readSettings(db, session)).value.optionalCommunityEmail)
       await queueCommunication(
         db,
         "NOTICE",
@@ -59,6 +60,13 @@ export async function notifyOwner(
   targetId: mongo.ObjectId,
   session: mongo.ClientSession,
 ) {
+  const { value } = await readSettings(db, session);
+  if (
+    ["MODERATION_PENDING", "REPORT_NEW"].includes(type) &&
+    !value.moderationNotices
+  )
+    return;
+  if (type === "CAMPAIGN_FAILURE" && !value.deliveryNotices) return;
   const owner = await authCollections(db).users.findOne(
     { role: "ADMIN", status: "ACTIVE" },
     { projection: { _id: 1 }, session },

@@ -1,3 +1,4 @@
+import { countGrowth } from "../administration/growth.ts";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { mongo } from "mongoose";
 import { z } from "zod";
@@ -139,7 +140,7 @@ export async function recordWebhook(
           },
           { upsert: true, session },
         );
-      await subscribers.updateOne(
+      const previous = await subscribers.findOneAndUpdate(
         { addressKey: key, status: { $ne: "SUPPRESSED" } },
         {
           $set: { status: "SUPPRESSED", stoppedAt: now },
@@ -148,6 +149,8 @@ export async function recordWebhook(
         },
         { session },
       );
+      if (previous?.status === "ACTIVE")
+        await countGrowth(db, "activeSubscriptionsEnded", now, session);
     }),
   );
   return true;
@@ -171,6 +174,13 @@ export async function reconcileEvents(db: mongo.Db, client: mongo.MongoClient) {
   for (const event of candidates) {
     await client.withSession((session) =>
       session.withTransaction(async () => {
+        if (
+          !(await events.findOne(
+            { _id: event._id, reconciled: { $ne: true } },
+            { session },
+          ))
+        )
+          return;
         const transition = outcomes[event.kind];
         const row =
           (await deliveries.findOne(
@@ -207,6 +217,13 @@ export async function reconcileEvents(db: mongo.Db, client: mongo.MongoClient) {
           return;
         }
         if (transition && (row.eventRank ?? 0) < transition.rank) {
+          // Multiple delivery events may settle the same campaign concurrently.
+          // Serialize their decisions about the campaign's remaining failures.
+          await campaigns.updateOne(
+            { _id: row.campaignId },
+            { $inc: { reconciliationVersion: 1 } },
+            { session },
+          );
           const rejected = transition.status === "FAILED";
           await deliveries.updateOne(
             { _id: row._id },
@@ -226,7 +243,7 @@ export async function reconcileEvents(db: mongo.Db, client: mongo.MongoClient) {
             { session },
           );
           if (transition.suppress) {
-            await subscribers.updateOne(
+            const previous = await subscribers.findOneAndUpdate(
               { _id: row.subscriptionId, status: { $ne: "SUPPRESSED" } },
               {
                 $set: { status: "SUPPRESSED", stoppedAt: new Date() },
@@ -235,6 +252,13 @@ export async function reconcileEvents(db: mongo.Db, client: mongo.MongoClient) {
               },
               { session },
             );
+            if (previous?.status === "ACTIVE")
+              await countGrowth(
+                db,
+                "activeSubscriptionsEnded",
+                new Date(),
+                session,
+              );
           }
           if (rejected) {
             await campaigns.updateOne(

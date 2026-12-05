@@ -602,38 +602,6 @@ export function discussions(db: mongo.Db) {
         session,
       );
     },
-    async readers(page: Page, filter: "active" | "restricted" | "trusted") {
-      const rows = await users
-        .find(
-          {
-            role: "READER",
-            status: "ACTIVE",
-            ...(filter === "restricted"
-              ? { commentRestricted: true }
-              : filter === "trusted"
-                ? { commentTrusted: true }
-                : {}),
-          },
-          {
-            projection: {
-              displayName: 1,
-              commentTrusted: 1,
-              commentRestricted: 1,
-            },
-            maxTimeMS: 4000,
-          },
-        )
-        .sort({ _id: -1 })
-        .skip((page.page - 1) * page.limit)
-        .limit(page.limit)
-        .toArray();
-      return rows.map((row) => ({
-        id: String(row._id),
-        name: row.displayName,
-        restricted: row.commentRestricted,
-        trusted: !!row.commentTrusted,
-      }));
-    },
     async reportQueue(page: Page, status?: Report["status"], id?: Id) {
       const rows = await reports
         .find(id ? { _id: id } : { status: status ?? "OPEN" }, {

@@ -1,5 +1,28 @@
 import { isIP } from "node:net";
 import {
+  analytics,
+  popularArticles,
+  recordView,
+  reportRange,
+  rangeInput,
+} from "../administration/metrics.ts";
+import {
+  activityLog,
+  activityQuery,
+  jobsList,
+  jobsQuery,
+  readers as readerManagement,
+  readerQuery,
+  retryJob,
+  studioOverview,
+} from "../administration/studio.ts";
+import {
+  publicSettings,
+  readSettings,
+  settingsUpdate,
+  updateSettings,
+} from "../administration/settings.ts";
+import {
   registerInput,
   loginInput,
   emailInput,
@@ -72,7 +95,11 @@ import {
   unsubscribeInput,
 } from "../communication/http.ts";
 import { subscriptions } from "../communication/subscriptions.ts";
-import { recordWebhook, verifyWebhook } from "../communication/webhook.ts";
+import {
+  reconcileEvents,
+  recordWebhook,
+  verifyWebhook,
+} from "../communication/webhook.ts";
 import { notify } from "../communication/notifications.ts";
 
 const csrfAge = 30 * 60_000;
@@ -563,6 +590,8 @@ export function authRouter({
   const code = z.string().regex(/^\d{6}$/);
   const adminOperations = z.enum([
     "article-purge",
+    "reader-status",
+    "retry-job",
     "admin-password",
     "admin-recovery-codes",
     "admin-re-enroll",
@@ -869,6 +898,49 @@ export function authRouter({
       method,
     );
   }
+  router.get("/publication/settings", noStore, async (_request, response) => {
+    const context = await database();
+    if (!context) return unavailable(response);
+    return success(response, await publicSettings(context.db));
+  });
+  router.get("/publication/popular", noStore, async (_request, response) => {
+    const context = await database();
+    if (!context) return unavailable(response);
+    const range = reportRange({});
+    const items = await popularArticles(
+      context.db,
+      { $gte: range.from, $lte: range.to },
+      5,
+    );
+    return success(response, {
+      items: items.map(({ title, slug, views }) => ({ title, slug, views })),
+    });
+  });
+  router.post("/articles/:id/view", noStore, async (request, response) => {
+    const site = request.get("sec-fetch-site");
+    if (request.get("origin") !== origin || (site && site !== "same-origin"))
+      return sendError(
+        response,
+        403,
+        "INVALID_VIEW",
+        "This view could not be recorded.",
+      );
+    const parsed = objectId.safeParse(request.params.id);
+    if (!parsed.success) return response.sendStatus(204);
+    const context = await database();
+    if (!context) return unavailable(response);
+    if (await limited(context, request, response, "article-view", 60, 120))
+      return;
+    await recordView(
+      context.db,
+      context.client,
+      settings.rateKey,
+      new mongo.ObjectId(parsed.data),
+      request.ip ?? "",
+      request.get("user-agent") ?? "",
+    );
+    return response.sendStatus(204);
+  });
   registerCommunity({
     get: communityGet,
     write: communityWrite,
@@ -1089,6 +1161,111 @@ export function authRouter({
       largerBody ? "editorial-text" : false,
     );
   }
+  communityGet("/admin/overview", "owner", (db) => studioOverview(db));
+  communityGet("/admin/analytics", "owner", (db, request) =>
+    analytics(db, reportRange(query(rangeInput, request))),
+  );
+  communityGet("/admin/activity", "owner", (db, request) =>
+    activityLog(db, query(activityQuery, request)),
+  );
+  communityGet("/admin/jobs", "owner", (db, request) =>
+    jobsList(db, query(jobsQuery, request)),
+  );
+  communityGet("/admin/settings", "owner", async (db) => ({
+    ...(await readSettings(db)),
+    providers: {
+      mail: settings.transport,
+      deliveryEvents: Boolean(settings.resendWebhookSecret),
+      ai: Boolean(writingProvider),
+    },
+  }));
+  communityGet("/admin/readers", "owner", (db, request) =>
+    readerManagement(db).list(query(readerQuery, request)),
+  );
+  communityGet("/admin/readers/:id", "owner", (db, request) =>
+    readerManagement(db).detail(editorialId(request)),
+  );
+  studioMutation(
+    "/admin/settings",
+    settingsUpdate,
+    (input, context, _request, actor, session) =>
+      updateSettings(context.db, actor.user._id, input, session),
+    "patch",
+    true,
+  );
+  const sensitiveAction = z
+    .object({
+      reason: z.enum(["POLICY_REVIEW", "CORRECTION", "RECOVERY"]),
+      confirm: z.literal(true),
+      proof: verificationToken,
+    })
+    .strict();
+  for (const action of ["suspend", "restore"] as const) {
+    studioMutation(
+      "/admin/readers/:id/" + action,
+      sensitiveAction,
+      async (input, context, request, actor, session) => {
+        await admin(context).consumeProof(
+          actor,
+          "reader-status",
+          input.proof,
+          session,
+        );
+        return readerManagement(context.db).changeStatus(
+          actor.user._id,
+          editorialId(request),
+          action,
+          input.reason,
+          session,
+        );
+      },
+    );
+  }
+  studioMutation(
+    "/admin/jobs/:id/retry",
+    sensitiveAction.extend({ expectedUpdatedAt: z.iso.datetime() }),
+    async (input, context, request, actor, session) => {
+      await admin(context).consumeProof(
+        actor,
+        "retry-job",
+        input.proof,
+        session,
+      );
+      return retryJob(
+        context.db,
+        context.client,
+        actor.user._id,
+        editorialId(request),
+        input.reason,
+        new Date(input.expectedUpdatedAt),
+        session,
+      );
+    },
+  );
+  mutation(
+    "/admin/jobs/reconcile",
+    z.object({ confirm: z.literal(true) }).strict(),
+    async (_input, context, request, response) => {
+      const actor = await owner(context, request);
+      await service(context).transaction(async (session) => {
+        if (!(await guardAdminSession(context.db, actor, session)))
+          throw accountRequired();
+        await authCollections(context.db).activity.insertOne(
+          {
+            actorId: actor.user._id,
+            entityId: actor.user._id,
+            entityType: "USER",
+            action: "DELIVERY_RECONCILIATION_REQUESTED",
+            safeMetadata: {},
+            createdAt: new Date(),
+          },
+          { session },
+        );
+      });
+      await reconcileEvents(context.db, context.client);
+      return success(response, { checked: true });
+    },
+  );
   const generation = z.number().int().nonnegative();
   studioMutation(
     "/admin/articles/:id/schedule",

@@ -4,6 +4,8 @@ import { PublicReading } from "@/components/editorial/public-publication";
 import { article, getPublic, origin } from "@/lib/publication";
 import type { DiscussionPage } from "@blogsy/shared";
 import { ArticleCommunity } from "@/components/editorial/article-community";
+import { ArticleView } from "@/components/editorial/article-view";
+import { publicationSettings } from "@/lib/publication";
 
 const urlFor = (slug: string) => origin() + "/articles/" + slug;
 function canonicalImage(path?: string) {
@@ -16,8 +18,13 @@ export async function generateMetadata({
   const result = await article(slug);
   const story = result?.article;
   if (!story) return { robots: { index: false, follow: false } };
-  const title = story.seoTitle || story.title;
-  const description = story.seoDescription || story.excerpt || story.subtitle;
+  const settings = await publicationSettings();
+  const title = story.seoTitle || story.title || settings?.seoTitle;
+  const description =
+    story.seoDescription ||
+    story.excerpt ||
+    story.subtitle ||
+    settings?.seoDescription;
   const image = canonicalImage(story.socialImage);
   const url = urlFor(story.slug);
   return {
@@ -87,6 +94,7 @@ export default async function ArticlePage({
     .replace(/&/g, "\\u0026");
   return (
     <>
+      <ArticleView key={story.id} id={story.id} />
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: json }}

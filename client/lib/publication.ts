@@ -46,6 +46,20 @@ export const article = (slug: string) =>
   );
 export const terms = (kind: string, query = "") =>
   getPublic<{ items: PublicTopic[] }>("/" + kind + query);
+export const publicationSettings = () =>
+  getPublic<{
+    name: string;
+    description: string;
+    authorName: string;
+    authorBio: string;
+    brandImage: string;
+    brandAlt: string;
+    seoTitle: string;
+    seoDescription: string;
+    supportUrl: string;
+    configured: boolean;
+    pages: Record<string, string>;
+  }>("/publication/settings").catch(() => null);
 export const term = (kind: string, slug: string, query = "") =>
   getPublic<
     EditorialPage<PublicCard> & { topic: PublicTopic; cover: string | null }

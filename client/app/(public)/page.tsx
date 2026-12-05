@@ -1,6 +1,7 @@
 import { getPublicationName } from "@blogsy/server/foundation-query";
 import Image from "next/image";
 import { connection } from "next/server";
+import type { Metadata } from "next";
 import blogIcon from "@/src/assets/blog_icon.png";
 import { PublicationHome } from "@/components/experience/publication";
 import Link from "next/link";
@@ -11,14 +12,31 @@ import {
   PublicationUnavailable,
   TopicGrid,
 } from "@/components/editorial/public-publication";
-import { articles as published, terms } from "@/lib/publication";
+import {
+  articles as published,
+  getPublic,
+  publicationSettings,
+  terms,
+} from "@/lib/publication";
 import { PublicCommunicationForm } from "@/components/experience/public-communication";
+
+export async function generateMetadata(): Promise<Metadata> {
+  const settings = await publicationSettings();
+  return settings?.configured
+    ? {
+        title: { absolute: settings.seoTitle || settings.name },
+        description:
+          settings.seoDescription || settings.description || undefined,
+      }
+    : {};
+}
 
 async function HomeContent({
   searchParams,
 }: Pick<PageProps<"/">, "searchParams">) {
   await connection();
-  const name = getPublicationName();
+  const settings = await publicationSettings();
+  const name = settings?.name ?? getPublicationName();
   if (process.env.NODE_ENV === "development") {
     if ((await searchParams).specimen === "populated") {
       const { articles } = await import("@/components/experience/articles");
@@ -45,9 +63,16 @@ async function HomeContent({
   ]).catch(() => null);
   if (!result) return <PublicationUnavailable route="/" />;
   const [latest, featured, topics, series] = result;
+  const popular = await getPublic<{
+    items: { slug: string; title: string; views: number }[];
+  }>("/publication/popular").catch(() => null);
   if (!latest?.items.length)
     return (
-      <PublicationHome name={name} newsletterAvailable={!!latest?.available} />
+      <PublicationHome
+        name={name}
+        description={settings?.description}
+        newsletterAvailable={!!latest?.available}
+      />
     );
   const lead = featured?.items[0];
   const recent = latest.items
@@ -56,8 +81,8 @@ async function HomeContent({
   return (
     <div className="grid gap-10 sm:gap-14">
       <PublicationHeading title={name}>
-        A thoughtful space for technology, artificial intelligence, careers, and
-        ideas worth exploring.
+        {settings?.description ||
+          "A thoughtful space for technology, artificial intelligence, careers, and ideas worth exploring."}
       </PublicationHeading>
       {lead && <PublishedCard story={lead} featured />}
       {!!recent.length && (
@@ -79,6 +104,25 @@ async function HomeContent({
         <section className="grid gap-4">
           <h2 className="ds-editorial-heading">Series</h2>
           <TopicGrid items={series.items} />
+        </section>
+      )}
+      {!!popular?.items.length && (
+        <section className="grid gap-3">
+          <h2 className="ds-editorial-heading">
+            Popular over the last 30 days
+          </h2>
+          <ul className="grid gap-2">
+            {popular.items.map(({ slug, title }) => (
+              <li key={slug}>
+                <Link
+                  className="break-words underline"
+                  href={"/articles/" + slug}
+                >
+                  {title}
+                </Link>
+              </li>
+            ))}
+          </ul>
         </section>
       )}
       <section className="grid gap-3">

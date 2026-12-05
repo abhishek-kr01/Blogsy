@@ -53,6 +53,8 @@ export type Purpose = "VERIFY_EMAIL" | "RESET_PASSWORD" | "CHANGE_EMAIL";
 export type Operation = "email" | "delete" | "link" | "logout-all";
 export type AdminOperation =
   | "article-purge"
+  | "reader-status"
+  | "retry-job"
   | "admin-password"
   | "admin-recovery-codes"
   | "admin-re-enroll"
@@ -193,6 +195,8 @@ export async function migrateAuth(db: mongo.Db) {
       { key: { userId: 1, enrollmentVersion: 1 } },
     ]),
     activity.createIndexes([
+      { key: { createdAt: -1, _id: -1 } },
+      { key: { entityType: 1, createdAt: -1, _id: -1 } },
       { key: { createdAt: -1 } },
       { key: { entityType: 1, entityId: 1, createdAt: -1 } },
     ]),
@@ -230,6 +234,8 @@ export async function migrateAuth(db: mongo.Db) {
       { key: { expiresAt: 1 }, expireAfterSeconds: 0 },
     ]),
     jobs.createIndexes([
+      { key: { state: 1, updatedAt: -1, _id: -1 } },
+      { key: { updatedAt: -1, _id: -1 } },
       { key: { businessKey: 1 }, unique: true },
       {
         key: { type: 1, articleId: 1 },

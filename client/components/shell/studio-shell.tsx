@@ -60,7 +60,7 @@ function StudioNavigation({
       {studioDestinations.map(({ label, href: destination, icon: Icon }) => {
         const href =
           owner && label === "Settings"
-            ? "/studio/settings/security"
+            ? "/studio/settings"
             : owner && label === "Media"
               ? "/studio/media"
               : owner && label === "Organization"
@@ -69,7 +69,9 @@ function StudioNavigation({
                   ? "/studio/community/discussions"
                   : owner && label === "Newsletter"
                     ? "/studio/newsletter/campaigns"
-                    : destination;
+                    : owner && label === "Analytics"
+                      ? "/studio/analytics"
+                      : destination;
         const content = (
           <>
             <Icon aria-hidden="true" className="size-4 shrink-0" />
@@ -137,14 +139,16 @@ export function StudioShell({
     : path.startsWith("/studio/content/")
       ? [{ label: "Studio", href: "/studio" }, { label: "Organization" }]
       : path.startsWith("/studio/settings")
-        ? [{ label: "Studio", href: "/studio" }, { label: "Security" }]
+        ? [{ label: "Studio", href: "/studio" }, { label: "Settings" }]
         : path === "/studio/media"
           ? [{ label: "Studio", href: "/studio" }, { label: "Media" }]
           : path.startsWith("/studio/community/")
             ? [{ label: "Studio", href: "/studio" }, { label: "Community" }]
             : path.startsWith("/studio/newsletter/")
               ? [{ label: "Studio", href: "/studio" }, { label: "Newsletter" }]
-              : [{ label: "Overview" }];
+              : path === "/studio/analytics"
+                ? [{ label: "Studio", href: "/studio" }, { label: "Analytics" }]
+                : [{ label: "Overview" }];
 
   return (
     <div className="flex min-h-dvh">

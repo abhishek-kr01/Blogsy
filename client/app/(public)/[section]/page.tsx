@@ -1,5 +1,7 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
+import Image from "next/image";
+import { publicationSettings } from "@/lib/publication";
 import { PublicCommunicationForm } from "@/components/experience/public-communication";
 import {
   legalDestinations,
@@ -33,12 +35,14 @@ export default async function PublicSection({
 }: PageProps<"/[section]">) {
   const { section } = await params;
   const destination = sections.find(({ href }) => href === `/${section}`);
-  const copy = sectionCopy[section];
-  if (!destination || !copy) notFound();
+  if (!destination || !Object.hasOwn(sectionCopy, section)) notFound();
+  const settings = await publicationSettings();
+  const copy = settings?.pages[section] || sectionCopy[section];
+  const configuredLink = settings?.configured
+    ? settings.supportUrl
+    : process.env.BLOGSY_SUPPORT_URL;
   const supportUrl =
-    section === "support" && process.env.BLOGSY_SUPPORT_URL
-      ? URL.parse(process.env.BLOGSY_SUPPORT_URL)
-      : null;
+    section === "support" && configuredLink ? URL.parse(configuredLink) : null;
   const contribution =
     supportUrl?.protocol === "https:" &&
     !supportUrl.username &&
@@ -49,7 +53,31 @@ export default async function PublicSection({
   return (
     <div className="grid max-w-[var(--reading-width)] gap-3">
       <h1 className="ds-masthead">{destination.label}</h1>
-      <p className="ds-ui text-muted-foreground">{copy}</p>
+      <p className="ds-ui whitespace-pre-wrap break-words text-muted-foreground">
+        {copy}
+      </p>
+      {section === "about" && settings?.brandImage && (
+        <Image
+          src={settings.brandImage}
+          alt={settings.brandAlt}
+          width={480}
+          height={240}
+          unoptimized
+          className="h-auto max-h-48 w-auto max-w-full object-contain object-left"
+        />
+      )}
+      {section === "about" && (settings?.authorName || settings?.authorBio) && (
+        <section className="grid gap-2">
+          <h2 className="ds-ui-heading">
+            {settings.authorName || "About the author"}
+          </h2>
+          {settings.authorBio && (
+            <p className="whitespace-pre-wrap break-words">
+              {settings.authorBio}
+            </p>
+          )}
+        </section>
+      )}
       {(section === "newsletter" || section === "contact") && (
         <PublicCommunicationForm contact={section === "contact"} />
       )}

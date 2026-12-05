@@ -1,3 +1,4 @@
+import { readSettings } from "../administration/settings.ts";
 import { createElement as h } from "react";
 import { render } from "@react-email/render";
 import { mongo } from "mongoose";
@@ -430,6 +431,8 @@ export async function processCommunication(
       if (to && content) {
         const message = await email(content, action);
         const revoked =
+          (job.type === "M5_NOTICE" &&
+            !(await readSettings(db)).value.optionalCommunityEmail) ||
           (recipientCheck &&
             !(await users.findOne(
               { ...recipientCheck, email: to },
@@ -634,29 +637,33 @@ export async function processCommunication(
     .limit(20)
     .toArray();
   for (const campaign of candidates) {
-    const expansionFailed =
-      !campaign.expanded &&
-      (await jobs.findOne({
-        type: "M5_EXPAND",
-        target: campaign._id,
-        state: "DEAD",
-      }));
-    if (!campaign.expanded && !expansionFailed) continue;
-    if (
-      await deliveries.findOne({
-        campaignId: campaign._id,
-        status: { $in: ["QUEUED", "SENDING"] },
-      })
-    )
-      continue;
-    const failures =
-      !!expansionFailed ||
-      !!(await deliveries.findOne({
-        campaignId: campaign._id,
-        status: { $in: ["FAILED", "UNKNOWN"] },
-      }));
     await client.withSession((session) =>
       session.withTransaction(async () => {
+        const current = await campaigns.findOne(
+          { _id: campaign._id, status: { $in: ["QUEUED", "SENDING"] } },
+          { session },
+        );
+        if (!current) return;
+        const expansionFailed =
+          !current.expanded &&
+          (await jobs.findOne(
+            { type: "M5_EXPAND", target: current._id, state: "DEAD" },
+            { session },
+          ));
+        if (!current.expanded && !expansionFailed) return;
+        if (
+          await deliveries.findOne(
+            { campaignId: current._id, status: { $in: ["QUEUED", "SENDING"] } },
+            { session },
+          )
+        )
+          return;
+        const failures =
+          !!expansionFailed ||
+          !!(await deliveries.findOne(
+            { campaignId: current._id, status: { $in: ["FAILED", "UNKNOWN"] } },
+            { session },
+          ));
         const closed = await campaigns.updateOne(
           { _id: campaign._id, status: { $in: ["QUEUED", "SENDING"] } },
           {

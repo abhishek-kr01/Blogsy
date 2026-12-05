@@ -21,6 +21,7 @@ const [
   { migrateCommunity },
   { migrateCommunication },
   { loadWritingProvider },
+  { migrateMetrics },
 ] = await Promise.all([
   import("./app.ts"),
   import("./config/database.ts"),
@@ -35,6 +36,7 @@ const [
   import("./modules/community/store.ts"),
   import("./modules/communication/store.ts"),
   import("./modules/editorial/writing.ts"),
+  import("./modules/administration/metrics.ts"),
 ]);
 const media = mediaSettings(process.env);
 if (
@@ -77,6 +79,7 @@ async function authDatabase() {
     await migrateMedia(connected.db);
     await migrateCommunity(connected.db);
     await migrateCommunication(connected.db);
+    await migrateMetrics(connected.db);
     authReady = true;
     return true;
   })().catch(() => {

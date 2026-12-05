@@ -413,13 +413,22 @@ it("confirms consent, freezes dispatch, suppresses duplicate and withdrawn sends
   expect((await get("/me/newsletter", readerCookie)).body.data.status).toBe(
     "UNSUBSCRIBED",
   );
-  async function event(id: string, type: string, valid = true) {
+  async function event(
+    id: string,
+    type: string,
+    valid = true,
+    delivery = {
+      provider: "resend-789",
+      recipient: "reader@example.test",
+      id: deliveryId,
+    },
+  ) {
     const raw = JSON.stringify({
       type,
       data: {
-        email_id: "resend-789",
-        to: ["reader@example.test"],
-        tags: { blogsy_delivery: deliveryId },
+        email_id: delivery.provider,
+        to: [delivery.recipient],
+        tags: { blogsy_delivery: delivery.id },
       },
     });
     const ts = String(Math.floor(Date.now() / 1000));
@@ -485,6 +494,69 @@ it("confirms consent, freezes dispatch, suppresses duplicate and withdrawn sends
   expect(stopped?.status).toBe("UNSUBSCRIBED");
   expect(stopped?.email).toBeUndefined();
   expect((await get("/me/newsletter", otherCookie)).status).toBe(401);
+  const analytics = await get("/admin/analytics", ownerCookie);
+  expect(analytics.status).toBe(200);
+  expect(analytics.body.data.timeline.at(-1)).toMatchObject({
+    subscribersConfirmed: 3,
+    activeSubscriptionsEnded: 3,
+    verifiedReadersDeleted: 1,
+  });
+  expect(analytics.body.data.newsletter).toMatchObject({ FAILED: 1 });
+
+  const { campaigns, deliveries } = communications(db);
+  const campaignId = new mongo.ObjectId(created.body.data.id);
+  const second = await deliveries.findOneAndUpdate(
+    { campaignId, subscriptionId: stopped!._id },
+    {
+      $set: {
+        status: "UNKNOWN",
+        attempted: true,
+        attempts: 1,
+        providerId: "resend-second",
+        consentVersion: 1,
+        runAt: new Date(),
+      },
+    },
+    { upsert: true, returnDocument: "after" },
+  );
+  // Simulate two uncertain sends from the same campaign and overlapping manual
+  // and background reconciliation. The test transport must get no resend.
+  await deliveries.updateOne(
+    { _id: new mongo.ObjectId(deliveryId) },
+    {
+      $set: { status: "UNKNOWN" },
+      $unset: { eventRank: "", lastError: "" },
+    },
+  );
+  await campaigns.updateOne(
+    { _id: campaignId },
+    { $set: { reconciliationVersion: 0 } },
+  );
+  expect((await event("msg_recovered", "email.delivered")).status).toBe(204);
+  expect(
+    (
+      await event("msg_recovered_second", "email.delivered", true, {
+        provider: "resend-second",
+        recipient: "other@example.test",
+        id: String(second!._id),
+      })
+    ).status,
+  ).toBe(204);
+  const deliveryAttempts = sent.filter(({ key }) =>
+    key.startsWith("campaign-delivery:"),
+  ).length;
+  const reconciliation = await Promise.all([
+    mutate("post", "/admin/jobs/reconcile", { confirm: true }, ownerCookie),
+    tick(),
+  ]);
+  expect(reconciliation[0].status).toBe(200);
+  expect(await campaigns.findOne({ _id: campaignId })).toMatchObject({
+    status: "COMPLETED",
+    reconciliationVersion: 2,
+  });
+  expect(
+    sent.filter(({ key }) => key.startsWith("campaign-delivery:")),
+  ).toHaveLength(deliveryAttempts);
 });
 
 it("backs off after a confirmed throttle, uses the same delivery key, and cancels queued work", async () => {

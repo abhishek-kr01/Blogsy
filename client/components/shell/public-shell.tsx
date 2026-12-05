@@ -10,6 +10,7 @@ import {
   resourceDestinations,
 } from "./public-destinations";
 import { Wordmark } from "./wordmark";
+import { publicationSettings } from "@/lib/publication";
 import { currentReader } from "@/lib/current-reader";
 import { ReaderAccountMenu } from "./reader-account";
 
@@ -22,14 +23,17 @@ function PublicationLinks() {
 }
 
 export async function PublicHeader({ account }: { account?: ReactNode }) {
-  const reader = account ? null : await currentReader();
+  const [reader, settings] = await Promise.all([
+    account ? null : currentReader(),
+    publicationSettings(),
+  ]);
   const controls =
     account ??
     (reader ? <ReaderAccountMenu displayName={reader.displayName} /> : null);
   return (
     <header className="sticky top-0 z-20 border-b border-border bg-background">
       <div className="ds-container flex min-h-[var(--header-height)] flex-wrap items-center justify-between gap-x-3">
-        <Wordmark />
+        <Wordmark name={settings?.name} />
         <nav aria-label="Publication" className="hidden items-center md:flex">
           <PublicationLinks />
         </nav>
@@ -79,13 +83,14 @@ const footerGroups = [
   { label: "Legal", links: legalDestinations },
 ] as const;
 
-export function PublicFooter() {
+export async function PublicFooter() {
+  const settings = await publicationSettings();
   return (
     <footer className="border-t border-border bg-card">
       <div className="ds-container py-8 sm:py-12">
         <div className="grid gap-7 lg:grid-cols-4">
           <div>
-            <Wordmark />
+            <Wordmark name={settings?.name} />
             <p className="ds-support max-w-64">
               An independent publication about software, artificial
               intelligence, and craft.

@@ -1,3 +1,4 @@
+import { readSettings } from "../administration/settings.ts";
 import { createHash } from "node:crypto";
 import { slugify } from "@blogsy/shared";
 import type {
@@ -292,6 +293,15 @@ export function editorial(db: mongo.Db, client: mongo.MongoClient, owner: Id) {
     id: Id,
     session: Transaction,
   ) {
+    if (
+      kind === "categories" &&
+      (await readSettings(db, session)).value.defaultCategoryId === String(id)
+    )
+      throw new AccountError(
+        409,
+        "TAXONOMY_REFERENCED",
+        "Change the default category in publication settings first.",
+      );
     const field = links.find(([name]) => name === kind)![1];
     const options = { session, projection: { _id: 1 } };
     const linked = await articles.findOne(
@@ -321,6 +331,17 @@ export function editorial(db: mongo.Db, client: mongo.MongoClient, owner: Id) {
       (slugify(source?.title ?? title, 72) || "draft") +
       "-" +
       _id.toHexString();
+    const { value: defaults } = await readSettings(db, session);
+    const defaultCategory =
+      !source && defaults.defaultCategoryId
+        ? await taxonomy("categories").findOne(
+            {
+              _id: new mongo.ObjectId(defaults.defaultCategoryId),
+              active: true,
+            },
+            { session },
+          )
+        : null;
     const draft: ArticleContent = source
       ? { ...source, slug }
       : {
@@ -331,14 +352,14 @@ export function editorial(db: mongo.Db, client: mongo.MongoClient, owner: Id) {
           slug,
           coverAssetId: null,
           ...renderDocument({ type: "doc", content: [{ type: "paragraph" }] }),
-          categoryId: null,
+          categoryId: defaultCategory?._id ?? null,
           tagIds: [],
           seriesId: null,
           seo: { title: "", description: "" },
-          commentsEnabled: true,
+          commentsEnabled: defaults.commentsEnabled,
           featured: false,
         };
-    if (source) await lockReferences(draft, session, source);
+    if (source || defaultCategory) await lockReferences(draft, session, source);
     const now = new Date();
     const row: Article = {
       _id,

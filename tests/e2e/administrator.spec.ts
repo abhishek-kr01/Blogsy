@@ -126,6 +126,45 @@ test("isolates password-only state, enrolls MFA, verifies both sign-in factors a
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(390);
+    await page.goto(base + "/studio/analytics");
+    await expect(
+      page.getByRole("heading", { name: "Analytics" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("table", { name: "Tracked daily counts in UTC" }),
+    ).toBeVisible();
+    await scan(page);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(390);
+    await page.goto(base + "/studio/settings");
+    await expect(
+      page.getByRole("heading", { name: "Publication settings" }),
+    ).toBeVisible();
+    await expect(page.getByLabel("Publication name")).toHaveValue("Blogsy");
+    await expect(
+      page.getByRole("button", { name: "Save publication settings" }),
+    ).toBeDisabled();
+    await scan(page);
+    await page.getByRole("link", { name: "Jobs", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: "Check provider events" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Check provider events" }).click();
+    await expect(
+      page.getByRole("alertdialog").or(page.getByRole("dialog")),
+    ).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(
+      page.getByRole("button", { name: "Check provider events" }),
+    ).toBeFocused();
+    await page.goto(base + "/studio/community/readers");
+    await page
+      .getByLabel("Search readers")
+      .fill("never-existing-reader@example.test");
+    await page.getByRole("button", { name: "Apply filters" }).click();
+    await expect(page.getByText("No matching readers.")).toBeVisible();
+    await page.goto(base + "/studio/settings/security");
     expect(
       (await page.request.get(base + "/studio/articles/new")).status(),
     ).toBe(200);
@@ -857,12 +896,20 @@ test("creates and edits private drafts, manages taxonomy, duplicates content, an
       expect(older.headers().location).toBe(nextPath);
       const onlineReading = await context.newPage();
       try {
+        const recorded = onlineReading.waitForResponse(
+          (response) =>
+            response
+              .url()
+              .endsWith("/api/v1/articles/" + articleId + "/view") &&
+            response.request().method() === "POST",
+        );
         await onlineReading.goto(base + nextPath);
         await expect(
           onlineReading.getByRole("heading", {
             name: "Published update " + suffix,
           }),
         ).toBeVisible();
+        expect((await recorded).status()).toBe(204);
         await scan(onlineReading);
       } finally {
         await onlineReading.close();
@@ -1050,6 +1097,9 @@ test("creates and edits private drafts, manages taxonomy, duplicates content, an
     ).map((row) => row._id);
     await Promise.all([
       articles.deleteMany({ authorId: owner }),
+      db
+        .collection("articleMetricsDaily")
+        .deleteMany({ articleId: { $in: articleIds } }),
       ...[
         "articleRevisions",
         "articleSlugs",

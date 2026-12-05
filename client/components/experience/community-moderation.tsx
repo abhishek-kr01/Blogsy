@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Field, Select, Textarea } from "@/components/ui/fields";
 import { accountRequest, authError } from "@/lib/auth-request";
 
-type Section = "discussions" | "reports" | "readers";
+type Section = "discussions" | "reports";
 type Entry = DiscussionComment & { article?: string; readerId?: string };
 type Report = {
   id: string;
@@ -17,21 +17,13 @@ type Report = {
   status: string;
   resolution?: string;
 };
-type Reader = {
-  id: string;
-  name: string;
-  restricted: boolean;
-  trusted: boolean;
-};
 const labels = {
   discussions: "Discussions",
   reports: "Reports",
-  readers: "Comment permissions",
 };
 const filters = {
   discussions: ["PENDING", "APPROVED", "REJECTED", "REMOVED", "DELETED", "ALL"],
   reports: ["OPEN", "RESOLVED", "DISMISSED"],
-  readers: ["active", "restricted", "trusted"],
 };
 type Action = {
   label: string;
@@ -49,7 +41,7 @@ export function CommunityModeration({
 }) {
   const [filter, setFilter] = useState(comment ? "ALL" : filters[section][0]!);
   const [page, setPage] = useState(1);
-  const [items, setItems] = useState<(Entry | Report | Reader)[] | null>(null);
+  const [items, setItems] = useState<(Entry | Report)[] | null>(null);
   const [revision, setRevision] = useState(0);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -60,10 +52,9 @@ export function CommunityModeration({
   useEffect(() => {
     let active = true;
     const query = new URLSearchParams({ page: String(page) });
-    if (filter !== "ALL")
-      query.set(section === "readers" ? "filter" : "status", filter);
+    if (filter !== "ALL") query.set("status", filter);
     if (comment) query.set("id", comment);
-    void accountRequest<(Entry | Report | Reader)[]>(
+    void accountRequest<(Entry | Report)[]>(
       "/admin/" +
         (section === "discussions" ? "comments" : section) +
         "?" +
@@ -131,12 +122,7 @@ export function CommunityModeration({
         </Link>
       ) : (
         <div className="max-w-56">
-          <Field
-            id="moderation-filter"
-            label={
-              section === "readers" ? "Permission filter" : "Status filter"
-            }
-          >
+          <Field id="moderation-filter" label="Status filter">
             <Select
               id="moderation-filter"
               value={filter}
@@ -266,54 +252,6 @@ export function CommunityModeration({
                     })}
                   </div>
                 )}
-              </>
-            ) : "restricted" in item ? (
-              <>
-                <p className="ds-label [overflow-wrap:anywhere]">{item.name}</p>
-                <p className="ds-support">
-                  {item.restricted
-                    ? "Commenting restricted"
-                    : item.trusted
-                      ? "Trusted commenter"
-                      : "New comments require review"}
-                </p>
-                <div className="flex flex-wrap gap-2">
-                  <Button
-                    variant="outline"
-                    disabled={busy}
-                    onClick={() =>
-                      pick({
-                        label: item.restricted
-                          ? "Allow commenting"
-                          : "Restrict commenting",
-                        path:
-                          "/admin/readers/" +
-                          item.id +
-                          (item.restricted
-                            ? "/allow-comments"
-                            : "/restrict-comments"),
-                      })
-                    }
-                  >
-                    {item.restricted
-                      ? "Allow commenting"
-                      : "Restrict commenting"}
-                  </Button>
-                  {item.trusted && (
-                    <Button
-                      variant="outline"
-                      disabled={busy}
-                      onClick={() =>
-                        pick({
-                          label: "Revoke commenter trust",
-                          path: "/admin/readers/" + item.id + "/revoke-trust",
-                        })
-                      }
-                    >
-                      Revoke commenter trust
-                    </Button>
-                  )}
-                </div>
               </>
             ) : (
               <>

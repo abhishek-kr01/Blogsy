@@ -57,11 +57,13 @@ export function StoryCard({
 
 export function PublicationHome({
   name,
+  description,
   articles = [],
   series,
   newsletterAvailable = false,
 }: {
   name: string;
+  description?: string;
   articles?: readonly ArticleSummary[];
   series?: { href: string; title: string; description: string; count: number };
   newsletterAvailable?: boolean;
@@ -70,8 +72,8 @@ export function PublicationHome({
   return (
     <div className="grid gap-10 sm:gap-14">
       <PublicationHeading title={name}>
-        A thoughtful space for technology, artificial intelligence, careers, and
-        ideas worth exploring.
+        {description ||
+          "A thoughtful space for technology, artificial intelligence, careers, and ideas worth exploring."}
       </PublicationHeading>
       {featured ? (
         <>

@@ -1,3 +1,4 @@
+import { countGrowth } from "../administration/growth.ts";
 import { emailAddress, safeReaderReturn } from "@blogsy/shared";
 import { mongo } from "mongoose";
 import type * as OpenId from "openid-client";
@@ -374,6 +375,7 @@ export function googleService(
             updatedAt: now,
           };
           await users.insertOne(reader, { session });
+          await countGrowth(db, "readersVerified", now, session);
           await identities.insertOne(
             {
               ...filter,

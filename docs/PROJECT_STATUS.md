@@ -18,12 +18,6 @@ Local `dev` tracks `origin/dev`. Local `main`, GitHub `main`, and the published 
 - The server closes development WebSockets during shutdown and lets active HTTP responses finish before cleaning up Next.js and MongoDB.
 - Startup validates MongoDB ports and options with the native driver before listening. Invalid settings produce a sanitized error.
 
-## Outstanding provider verification
-
-- **Render, M8 release readiness.** Verify live staging startup, ingress, health checks, and graceful shutdown before production rollout.
-- **MongoDB Atlas, M2 identity and M8 release readiness.** Verify staging connectivity, scoped credentials, and environment isolation before validating production configuration.
-- **Cloudflare R2, M3 publishing and M8 release readiness.** Verify private bucket permissions and public derivative delivery through the application visibility gate.
-
 See the [verification record](technical/FOUNDATION_VERIFICATION.md) for the M0 Git and CI evidence.
 
 ## M1A design system
@@ -98,4 +92,17 @@ Release verification still requires live Resend sender and inbox delivery checks
 
 **M6 is complete on `dev`.** Final review covered scheduled publication and retry fencing, revision restoration, Trash and shared-media cleanup, idempotent idea conversion, and Studio-only Gemini assistance. Hosted Foundation CI passed all gates, including 57 unit, 60 MongoDB replica-set integration and 34 Chromium tests. [Implementation commit](https://github.com/abhishek-kr01/Blogsy/commit/a14bb2147384f0a35e1f9abad565c161b312c0aa) · [Hosted Foundation CI](https://github.com/abhishek-kr01/Blogsy/actions/runs/47566924239) · [Implementation record](technical/M6_IMPLEMENTATION.md)
 
-Live Gemini verification remains open for release. It covers the selected model with a scoped key, structured and plain-text results, quota and timeout behavior, latency and billing. Existing live-provider, manual accessibility and physical-device checks remain open. M7 remains pending approval.
+Live Gemini verification remains open for release. It covers the selected model with a scoped key, structured and plain-text results, quota and timeout behavior, latency and billing. Existing live-provider, manual accessibility and physical-device checks remain open.
+
+## M7 administration and analytics
+
+M7 has passed focused review and awaits hosted Foundation CI for formal closure. The [implementation record](technical/M7_IMPLEMENTATION.md) covers Studio overview, reader administration, aggregate analytics, publication settings, activity and jobs.
+
+## Outstanding release verification
+
+- **Infrastructure and recovery.** Verify isolated Atlas and Render staging configuration, ingress, health, graceful shutdown and memory and egress sizing. Drill managed backup restoration, restore-safe account deletion, owner recovery, rollback and interrupted jobs without duplicate side effects.
+- **Identity and media.** Verify live Google sign-in, explicit account linking and recent proof. Exercise a physical authenticator and recovery codes. Verify scoped live R2 access, private previews, gated public derivatives and brand images, and withdrawal and cleanup.
+- **Resend and Gemini.** Verify sender-domain records, inbox delivery, signed webhook replay and failure outcomes, and one-click unsubscribe in supported inboxes. Verify a scoped Gemini key and selected model, structured and plain-text output, quota and timeout behavior, latency and billing.
+- **Privacy, accessibility and performance.** Approve legal, help and support copy, analytics disclosure and consent, and retention policies. Test manual assistive technology, native controls, Safari and physical mobile devices. Measure representative reading, publication and analytics workloads against the approved performance targets.
+
+M8 and deployment remain pending approval.

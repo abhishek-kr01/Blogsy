@@ -340,15 +340,6 @@ export function registerCommunity({ get, write, id: readId, query }: Routes) {
         ),
       204,
     );
-  get("/admin/readers", "owner", (db, request) => {
-    const q = query(
-      communityPage.extend({
-        filter: z.enum(["active", "restricted", "trusted"]).default("active"),
-      }),
-      request,
-    );
-    return discussions(db).readers(q, q.filter);
-  });
   get("/admin/reports", "owner", (db, request) => {
     const q = query(
       communityPage.extend({

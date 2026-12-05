@@ -1,3 +1,4 @@
+import { readSettings, publicationId } from "../administration/settings.ts";
 import { mongo } from "mongoose";
 import { z } from "zod";
 import type { PublicArticle, PublicCard, PublicTopic } from "@blogsy/shared";
@@ -406,7 +407,10 @@ export function publicEditorial(db: mongo.Db) {
           subtitle: saved.subtitle,
           html: clean.sanitizedHtml,
           headings: clean.headings,
-          author: owner?.displayName ?? "Blogsy",
+          author:
+            (await readSettings(db)).value.authorName ||
+            owner?.displayName ||
+            "Blogsy",
           tags: tags.map((item) => ({ name: item.name, slug: item.slug })),
           series: series ? { name: series.name, slug: series.slug } : null,
           seoTitle: saved.seo.title,
@@ -450,7 +454,7 @@ export function publicEditorial(db: mongo.Db) {
     },
     async media(id: Id, variant: string, runtime: MediaRuntime) {
       const asset = await assets.findOne(
-        { _id: id, status: "READY", purpose: "ARTICLE" },
+        { _id: id, status: "READY", purpose: { $in: ["ARTICLE", "BRAND"] } },
         options,
       );
       if (!asset) throw missing();
@@ -460,38 +464,55 @@ export function publicEditorial(db: mongo.Db) {
           : asset.derivatives.find((entry) => entry.variant === variant);
       if (!selected) throw missing();
       // Join from the live pointer to an exact revision reference. Historical or draft references never qualify.
-      const visible = await references
-        .aggregate<{ article: Row }>(
-          [
-            { $match: { assetId: id, ownerType: "REVISION" } },
+      if (asset.purpose === "BRAND") {
+        const { value } = await readSettings(db);
+        if (
+          value.brandAssetId !== String(id) ||
+          !(await references.findOne(
             {
-              $lookup: {
-                from: "articles",
-                localField: "ownerId",
-                foreignField: "liveRevisionId",
-                pipeline: [
-                  ...live(),
-                  {
-                    $match: {
-                      $or: [
-                        { "liveSummary.coverAssetId": id },
-                        { "liveSummary.seriesCoverAssetId": id },
-                        { "snapshot.seo.socialAssetId": id },
-                        { "snapshot.imageIds": String(id) },
-                      ],
-                    },
-                  },
-                ],
-                as: "article",
-              },
+              assetId: id,
+              ownerType: "SETTINGS",
+              ownerId: publicationId,
+              fieldKey: "brand",
             },
-            { $unwind: "$article" },
-            { $limit: 8 },
-          ],
-          options,
+            options,
+          ))
         )
-        .toArray();
-      if (!visible.length) throw missing();
+          throw missing();
+      } else {
+        const visible = await references
+          .aggregate<{ article: Row }>(
+            [
+              { $match: { assetId: id, ownerType: "REVISION" } },
+              {
+                $lookup: {
+                  from: "articles",
+                  localField: "ownerId",
+                  foreignField: "liveRevisionId",
+                  pipeline: [
+                    ...live(),
+                    {
+                      $match: {
+                        $or: [
+                          { "liveSummary.coverAssetId": id },
+                          { "liveSummary.seriesCoverAssetId": id },
+                          { "snapshot.seo.socialAssetId": id },
+                          { "snapshot.imageIds": String(id) },
+                        ],
+                      },
+                    },
+                  ],
+                  as: "article",
+                },
+              },
+              { $unwind: "$article" },
+              { $limit: 8 },
+            ],
+            options,
+          )
+          .toArray();
+        if (!visible.length) throw missing();
+      }
       if (!runtime.storage)
         throw new AccountError(
           503,

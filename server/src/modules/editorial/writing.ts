@@ -1,3 +1,4 @@
+import { readSettings } from "../administration/settings.ts";
 import { GoogleGenAI } from "@google/genai";
 import { writingTasks, type WritingTask } from "@blogsy/shared";
 import type { mongo } from "mongoose";
@@ -118,8 +119,10 @@ export async function reserveWriting(
   const period = Math.floor(now / day);
   const current = await usage(db).findOne({ _id: owner }, { session });
   const count = current?.period === period ? current.count : 0;
+  const { value } = await readSettings(db, session);
+  const limit = Math.min(provider.limit, value.aiDailyLimit ?? provider.limit);
   if (
-    count >= provider.limit ||
+    count >= limit ||
     (current?.reservedUntil && current.reservedUntil.getTime() > now)
   )
     throw new AccountError(
@@ -141,7 +144,7 @@ export async function reserveWriting(
     },
     { upsert: true, session },
   );
-  return { token: reservation, used: count + 1 };
+  return { token: reservation, used: count + 1, limit };
 }
 
 const system =
@@ -155,7 +158,7 @@ const prose = z.object({ text: shortText(14_000) });
 export async function generateWriting(
   db: mongo.Db,
   owner: mongo.ObjectId,
-  reservation: { token: string; used: number },
+  reservation: { token: string; used: number; limit: number },
   input: z.output<typeof writingInput>,
   provider: WritingProvider,
 ) {
@@ -203,7 +206,7 @@ export async function generateWriting(
     return {
       items,
       draftVersion: input.draftVersion,
-      usage: { used: reservation.used, limit: provider.limit },
+      usage: { used: reservation.used, limit: reservation.limit },
     };
   } catch (error) {
     if (

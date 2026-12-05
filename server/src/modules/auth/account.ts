@@ -1,3 +1,4 @@
+import { countGrowth } from "../administration/growth.ts";
 import { mongo } from "mongoose";
 import {
   day,
@@ -414,12 +415,14 @@ export function accountService(
           },
           { session },
         );
-        if (actor.user.emailVerifiedAt)
+        if (owner.emailVerifiedAt) {
+          await countGrowth(db, "verifiedReadersDeleted", now, session);
           await subscriptions(db, settings).stopAddress(
             actor.user.emailNormalized,
             session,
             true,
           );
+        }
         await jobs.insertOne(
           {
             type: "ACCOUNT_DELETE",

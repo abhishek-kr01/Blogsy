@@ -58,6 +58,7 @@ export type Campaign = CampaignContent & {
   cutoff?: Date;
   cursor?: Id;
   expanded?: boolean;
+  reconciliationVersion?: number;
 };
 export type Delivery = {
   campaignId: Id;
@@ -146,6 +147,7 @@ export async function migrateCommunication(db: mongo.Db) {
       },
     ]),
     campaigns.createIndex({ status: 1, createdAt: -1, _id: -1 }),
+    campaigns.createIndex({ cutoff: 1 }),
     deliveries.createIndexes([
       { key: { campaignId: 1, subscriptionId: 1 }, unique: true },
       {
