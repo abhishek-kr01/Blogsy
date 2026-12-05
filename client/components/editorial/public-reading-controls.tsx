@@ -3,7 +3,13 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 
-export function ReadingControls({ url }: { url: string }) {
+export function ReadingControls({
+  url,
+  showProgress,
+}: {
+  url: string;
+  showProgress: boolean;
+}) {
   const [message, setMessage] = useState("");
   const [progress, setProgress] = useState(0);
   async function copy(text: string, label: string) {
@@ -11,7 +17,9 @@ export function ReadingControls({ url }: { url: string }) {
       await navigator.clipboard.writeText(text);
       setMessage(label + " copied.");
     } catch {
-      setMessage("Could not copy. Select the text to copy it manually.");
+      setMessage(
+        "Could not copy the link. Copy the address from your browser.",
+      );
     }
   }
   useEffect(() => {
@@ -23,12 +31,27 @@ export function ReadingControls({ url }: { url: string }) {
         control.type = "button";
         control.className = "ds-label min-h-11 w-fit underline";
         control.textContent = "Copy code";
-        const click = () => void copy(code.textContent ?? "", "Code");
+        const status = document.createElement("span");
+        status.className = "ds-support";
+        status.setAttribute("role", "status");
+        const tools = document.createElement("div");
+        tools.className = "flex flex-wrap items-center gap-x-3";
+        tools.append(control, status);
+        const click = async () => {
+          try {
+            await navigator.clipboard.writeText(code.textContent ?? "");
+            status.textContent = "Code copied.";
+          } catch {
+            status.textContent =
+              "Could not copy. Select the code to copy it manually.";
+          }
+        };
         control.addEventListener("click", click);
-        code.parentElement?.before(control);
-        return () => control.remove();
+        code.parentElement?.before(tools);
+        return () => tools.remove();
       },
     );
+    if (!showProgress) return () => blocks.forEach((remove) => remove());
     let frame = 0;
     const update = () => {
       const { top, height } = article.getBoundingClientRect();
@@ -50,7 +73,7 @@ export function ReadingControls({ url }: { url: string }) {
       removeEventListener("scroll", schedule);
       removeEventListener("resize", schedule);
     };
-  }, []);
+  }, [showProgress]);
   return (
     <div className="grid gap-2">
       <div className="flex flex-wrap items-center gap-3">
@@ -64,12 +87,14 @@ export function ReadingControls({ url }: { url: string }) {
           Share by email
         </a>
       </div>
-      <progress
-        className="h-1 w-full accent-primary"
-        aria-label="Reading progress"
-        value={progress}
-        max={100}
-      />
+      {showProgress && (
+        <progress
+          className="h-1 w-full accent-primary"
+          aria-label="Reading progress"
+          value={progress}
+          max={100}
+        />
+      )}
       <p role="status" className="ds-support">
         {message}
       </p>

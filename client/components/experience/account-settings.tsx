@@ -451,8 +451,9 @@ export function AccountSettings({
 
       <Panel title="Delete account">
         <p className="ds-support">
-          Deletion signs out all sessions immediately and queues account
-          cleanup. Backups follow the service retention process.
+          Once your deletion request is accepted, you lose account access
+          immediately and all sessions are signed out. Account cleanup runs
+          separately. Backups follow the service retention process.
         </p>
         {googleProof("delete")}
         {canConfirm("delete") && (

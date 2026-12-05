@@ -78,11 +78,16 @@ export function EditorialCallout({
 
 export function Contents({
   items,
+  initiallyOpen = true,
 }: {
   items: readonly { id: string; label: string; active?: boolean }[];
+  initiallyOpen?: boolean;
 }) {
   return (
-    <details open className="ds-ui rounded-lg border border-border bg-card p-4">
+    <details
+      open={initiallyOpen}
+      className="ds-ui rounded-lg border border-border bg-card p-4"
+    >
       <summary className="ds-control ds-label cursor-pointer content-center">
         Contents
       </summary>

@@ -52,10 +52,10 @@ export async function LiveDiscovery({
         {
           label: "Category",
           key: "category",
-          options: categories?.items ?? [],
+          options: categories?.items ?? null,
         },
-        { label: "Tag", key: "tag", options: tags?.items ?? [] },
-        { label: "Series", key: "series", options: series?.items ?? [] },
+        { label: "Tag", key: "tag", options: tags?.items ?? null },
+        { label: "Series", key: "series", options: series?.items ?? null },
       ]}
     />
   );

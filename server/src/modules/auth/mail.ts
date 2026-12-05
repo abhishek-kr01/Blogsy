@@ -130,7 +130,7 @@ async function messageFor(
           ? "Your Blogsy email changed"
           : "Your Blogsy password changed";
   const copy = verify
-    ? "Confirm your email address to finish setting up your Blogsy account. The link expires in 24 hours."
+    ? "Open the verification page and enter the password you chose at registration on Blogsy. The link expires in 24 hours."
     : kind === "RESET_PASSWORD"
       ? "Use the link to choose a new password. It expires in 30 minutes."
       : change
@@ -149,7 +149,11 @@ async function messageFor(
       )
     : null;
   if (link && token) link.hash = "token=" + token;
-  const action = verify || change ? "Verify email address" : "Reset password";
+  const action = verify
+    ? "Open verification page"
+    : change
+      ? "Verify email address"
+      : "Reset password";
   const html = await render(
     h(
       "html",

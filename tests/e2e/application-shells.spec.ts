@@ -55,8 +55,13 @@ test("shows guest navigation, publication links, and a working skip link", async
     page.getByRole("heading", { name: "Privacy policy" }),
   ).toBeVisible();
   await expect(
-    page.getByText("This section is not available yet."),
+    page.getByText(
+      "The publication’s privacy policy has not been published yet.",
+    ),
   ).toBeVisible();
+  await expect(
+    page.getByRole("main").getByRole("link", { name: "Browse articles" }),
+  ).toHaveAttribute("href", "/articles");
 });
 
 test("supports keyboard focus, Escape, and destination selection in the public drawer", async ({

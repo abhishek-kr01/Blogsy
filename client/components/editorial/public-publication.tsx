@@ -50,9 +50,9 @@ export function PublishedCard({
 export function PublicationUnavailable({ route }: { route: string }) {
   return (
     <Alert tone="error" title="The publication is temporarily unavailable.">
-      <Link href={route} prefetch={false}>
+      <a href={route} className="underline">
         Try again
-      </Link>
+      </a>
     </Alert>
   );
 }
@@ -78,7 +78,7 @@ export function TopicGrid({ items }: { items: PublicTopic[] }) {
 }
 export function CardGrid({ items }: { items: PublicCard[] }) {
   return (
-    <div className="grid gap-4 sm:grid-cols-2">
+    <div className="grid items-start gap-4 sm:grid-cols-2">
       {items.map((story) => (
         <PublishedCard story={story} key={story.id} />
       ))}
@@ -125,7 +125,7 @@ export function PublicDiscovery({
   search,
 }: {
   result: (EditorialPage<PublicCard> & { available: boolean }) | null;
-  selections: { label: string; key: string; options: PublicTopic[] }[];
+  selections: { label: string; key: string; options: PublicTopic[] | null }[];
   values: URLSearchParams;
   search: boolean;
 }) {
@@ -133,6 +133,38 @@ export function PublicDiscovery({
   const active = ["q", "category", "tag", "series"].some((key) =>
     values.has(key),
   );
+  const secondary = ["tag", "series", "sort"].filter((key) => values.has(key));
+  const retry = values.size ? route + "?" + values : route;
+  const unavailable = selections.some(({ options }) => options === null);
+  const renderFilter = ({
+    key,
+    label,
+    options,
+  }: (typeof selections)[number]) => {
+    const selected = values.get(key) ?? "";
+    return (
+      <Field id={key} label={label} key={key}>
+        <Select
+          name={key}
+          id={key}
+          defaultValue={selected}
+          disabled={result?.available === false}
+        >
+          <option value="">
+            {options === null ? "Options unavailable" : "All"}
+          </option>
+          {selected && !options?.some(({ slug }) => slug === selected) && (
+            <option value={selected}>{selected}</option>
+          )}
+          {options?.map(({ slug, name }) => (
+            <option key={slug} value={slug}>
+              {name}
+            </option>
+          ))}
+        </Select>
+      </Field>
+    );
+  };
   return (
     <div className="grid gap-7">
       <PublicationHeading title={search ? "Search" : "Articles"}>
@@ -141,62 +173,72 @@ export function PublicDiscovery({
           : "Browse the Blogsy publication."}
       </PublicationHeading>
       <form
+        key={retry}
         action={route}
-        className="grid gap-4 rounded-lg border border-border bg-card p-4 sm:grid-cols-2 lg:grid-cols-3"
+        className="grid gap-4 rounded-lg border border-border bg-card p-4"
       >
-        <Field id="query" label="Search articles">
-          <SearchInput
-            id="query"
-            name="q"
-            maxLength={100}
-            defaultValue={values.get("q") ?? ""}
-            disabled={!result?.available}
-          />
-        </Field>
-        {selections.map(({ key, label, options }) => (
-          <Field id={key} label={label} key={key}>
-            <Select
-              name={key}
-              id={key}
-              defaultValue={values.get(key) ?? ""}
-              disabled={!result?.available}
-            >
-              <option value="">All</option>
-              {options.map((option) => (
-                <option key={option.slug} value={option.slug}>
-                  {option.name}
-                </option>
-              ))}
-            </Select>
+        <div className="grid gap-4 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto]">
+          <Field id="query" label="Search articles">
+            <SearchInput
+              id="query"
+              name="q"
+              maxLength={100}
+              defaultValue={values.get("q") ?? ""}
+              disabled={result?.available === false}
+            />
           </Field>
-        ))}
-        <Field id="sort" label="Sort by">
-          <Select
-            id="sort"
-            name="sort"
-            defaultValue={values.get("sort") ?? ""}
-            disabled={!result?.available}
+          {selections.filter(({ key }) => key === "category").map(renderFilter)}
+          <Button
+            type="submit"
+            className="self-end"
+            disabled={result?.available === false}
           >
-            <option value="">Default order</option>
-            <option value="latest">Newest first</option>
-            <option value="oldest">Oldest first</option>
-            <option value="updated">Recently updated</option>
-            <option value="relevance">Relevance</option>
-          </Select>
-        </Field>
-        <Button
-          type="submit"
-          className="self-end"
-          disabled={!result?.available}
-        >
-          {search ? "Search" : "Apply"}
-        </Button>
+            {search ? "Search" : "Apply"}
+          </Button>
+        </div>
+        <details open={secondary.length > 0}>
+          <summary className="ds-control ds-label w-fit cursor-pointer content-center">
+            More filters
+            {secondary.length ? " (" + secondary.length + " active)" : ""}
+          </summary>
+          <div className="grid gap-4 pt-2 sm:grid-cols-3">
+            {selections
+              .filter(({ key }) => key !== "category")
+              .map(renderFilter)}
+            <Field id="sort" label="Sort by">
+              <Select
+                id="sort"
+                name="sort"
+                defaultValue={values.get("sort") ?? ""}
+                disabled={result?.available === false}
+              >
+                <option value="">Default order</option>
+                <option value="latest">Newest first</option>
+                <option value="oldest">Oldest first</option>
+                <option value="updated">Recently updated</option>
+                <option value="relevance">Relevance</option>
+              </Select>
+            </Field>
+          </div>
+        </details>
       </form>
+      {unavailable && result?.available && (
+        <Alert tone="warning" title="Some filters are temporarily unavailable.">
+          <a href={retry} className="underline">
+            Reload filters
+          </a>
+        </Alert>
+      )}
       {!result ? (
-        <PublicationUnavailable route={route} />
-      ) : !result.available && search ? (
-        <EmptyState title="Search is unavailable">
-          Search is unavailable until publication storage is configured.
+        <PublicationUnavailable route={retry} />
+      ) : !result.available ? (
+        <EmptyState
+          title={search ? "Search is unavailable" : "Articles are unavailable"}
+        >
+          The publication could not load results.{" "}
+          <a href={retry} className="underline">
+            Try again
+          </a>
         </EmptyState>
       ) : search && !active ? (
         <EmptyState title="Enter a search term">
@@ -229,6 +271,7 @@ export function PublicReading({
   url: string;
   community: import("react").ReactNode;
 }) {
+  const headings = article.headings.filter(({ text }) => text);
   return (
     <div className="mx-auto grid max-w-[var(--article-width)] gap-8">
       <article id="reading-article" className="grid min-w-0 gap-6">
@@ -281,12 +324,18 @@ export function PublicReading({
             className="h-auto w-full rounded-lg"
           />
         )}
-        <ReadingControls url={url} />
-        {article.headings.some((heading) => heading.text) && (
+        <ReadingControls
+          key={article.slug}
+          url={url}
+          showProgress={article.minutes >= 5}
+        />
+        {headings.length >= 3 && (
           <Contents
-            items={article.headings
-              .filter((heading) => heading.text)
-              .map((heading) => ({ id: heading.id, label: heading.text }))}
+            initiallyOpen={false}
+            items={headings.map((heading) => ({
+              id: heading.id,
+              label: heading.text,
+            }))}
           />
         )}
         <EditorialProse>

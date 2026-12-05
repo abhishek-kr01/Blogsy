@@ -6,7 +6,12 @@ import { Button } from "@/components/ui/button";
 import { Alert } from "@/components/ui/feedback";
 import { Field, Input } from "@/components/ui/fields";
 import { PasswordInput } from "@/components/ui/password-input";
-import { accountRequest, authError, authRequest } from "@/lib/auth-request";
+import {
+  accountRequest,
+  AuthRequestError,
+  authError,
+  authRequest,
+} from "@/lib/auth-request";
 
 export function CodeField({ recovery = false }: { recovery?: boolean }) {
   return (
@@ -20,7 +25,7 @@ export function CodeField({ recovery = false }: { recovery?: boolean }) {
         required
         type="text"
         inputMode={recovery ? "text" : "numeric"}
-        autoComplete="one-time-code"
+        autoComplete={recovery ? "off" : "one-time-code"}
         autoCapitalize="none"
         spellCheck={false}
         maxLength={recovery ? 22 : 6}
@@ -136,7 +141,10 @@ export function AdminSignIn({ available }: { available: boolean }) {
 }
 
 export function AdminMfa({ enroll = false }: { enroll?: boolean }) {
-  const [stage, setStage] = useState<"loading" | "ready" | "closed">("loading");
+  const [stage, setStage] = useState<
+    "loading" | "ready" | "closed" | "unavailable"
+  >("loading");
+  const [statusAttempt, setStatusAttempt] = useState(0);
   const [setup, setSetup] = useState<{ image: string; secret: string }>();
   const [codes, setCodes] = useState<string[]>();
   const [recovery, setRecovery] = useState(false);
@@ -159,14 +167,20 @@ export function AdminMfa({ enroll = false }: { enroll?: boolean }) {
         }
         setStage("ready");
       },
-      () => {
-        if (active) setStage("closed");
+      (cause: unknown) => {
+        if (!active) return;
+        setStage(
+          cause instanceof AuthRequestError &&
+            cause.code === "MFA_CHALLENGE_REQUIRED"
+            ? "closed"
+            : "unavailable",
+        );
       },
     );
     return () => {
       active = false;
     };
-  }, [enroll]);
+  }, [enroll, statusAttempt]);
 
   async function start() {
     setPending(true);
@@ -209,7 +223,20 @@ export function AdminMfa({ enroll = false }: { enroll?: boolean }) {
         setCodes(result.codes);
       } else window.location.replace("/studio");
     } catch (cause) {
-      setError(authError(cause));
+      if (
+        cause instanceof AuthRequestError &&
+        cause.code === "MFA_CHALLENGE_REQUIRED"
+      ) {
+        setStage("closed");
+      } else {
+        setError(
+          recovery &&
+            cause instanceof AuthRequestError &&
+            cause.code === "INVALID_MFA"
+            ? "That recovery code could not be accepted. Try another unused code."
+            : authError(cause),
+        );
+      }
     } finally {
       setPending(false);
     }
@@ -227,7 +254,9 @@ export function AdminMfa({ enroll = false }: { enroll?: boolean }) {
         <p className="ds-support mt-2">
           {enroll
             ? "Scan the setup QR or enter the manual key in your authenticator app."
-            : "Enter the current six-digit code from your authenticator app."}
+            : recovery
+              ? "Enter one of the recovery codes you saved. Each code works once."
+              : "Enter the current six-digit code from your authenticator app."}
         </p>
       </header>
       {stage === "loading" && (
@@ -236,7 +265,31 @@ export function AdminMfa({ enroll = false }: { enroll?: boolean }) {
         </p>
       )}
       {stage === "closed" && (
-        <Alert title="Verification has expired or setup was already shown. Sign in again to restart." />
+        <Alert
+          title={
+            enroll
+              ? "Setup is no longer available. Sign in again to restart."
+              : "This verification session has expired. Sign in again to restart."
+          }
+          announce
+        />
+      )}
+      {stage === "unavailable" && (
+        <Alert
+          tone="error"
+          title="Could not check your verification session."
+          announce
+        >
+          <Button
+            variant="outline"
+            onClick={() => {
+              setStage("loading");
+              setStatusAttempt((attempt) => attempt + 1);
+            }}
+          >
+            Try again
+          </Button>
+        </Alert>
       )}
       {stage === "ready" && enroll && !setup && (
         <Button disabled={pending} onClick={() => void start()}>
@@ -263,7 +316,11 @@ export function AdminMfa({ enroll = false }: { enroll?: boolean }) {
         <form method="post" className="grid gap-4" onSubmit={submit}>
           <CodeField key={String(recovery)} recovery={recovery} />
           <Button type="submit" disabled={pending}>
-            {pending ? "Verifying…" : "Verify"}
+            {pending
+              ? "Verifying…"
+              : recovery
+                ? "Verify recovery code"
+                : "Verify"}
           </Button>
         </form>
       )}

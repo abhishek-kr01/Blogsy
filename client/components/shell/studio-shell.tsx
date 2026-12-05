@@ -91,7 +91,7 @@ function StudioNavigation({
           >
             {content}
           </ShellLink>
-        ) : (
+        ) : owner ? null : (
           <span
             key={label}
             title={`${label} · unavailable`}

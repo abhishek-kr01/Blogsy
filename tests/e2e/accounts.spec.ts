@@ -352,7 +352,7 @@ test("completes verification, reader sign-in and sign-out, and password recovery
     .getByRole("button", { name: "Request account deletion" })
     .click();
   await expect(
-    page.getByText("Your account deletion is processing.", { exact: false }),
+    page.getByText("Your deletion request was accepted", { exact: false }),
   ).toBeVisible();
   expect((await page.request.get(base + "/api/v1/me")).status()).toBe(401);
 });

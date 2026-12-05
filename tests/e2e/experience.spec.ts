@@ -67,6 +67,38 @@ test("presents collection filters, pagination and feedback on development data",
   }
 });
 
+test("preserves discovery selections on retry in both themes", async ({
+  page,
+}) => {
+  const target =
+    "/search?q=quiet&category=engineering&tag=systems&sort=latest&page=2";
+  for (const [width, colorScheme] of [
+    [390, "dark"],
+    [1440, "light"],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.emulateMedia({ colorScheme });
+    await page.goto(target);
+    await expect(
+      page.getByRole("searchbox", { name: "Search articles" }),
+    ).toHaveValue("quiet");
+    await expect(page.getByLabel("Category")).toHaveValue("engineering");
+    await expect(page.getByText("More filters (2 active)")).toBeVisible();
+    await expect(page.getByLabel("Tag")).toHaveValue("systems");
+    await expect(page.getByLabel("Sort by")).toHaveValue("latest");
+    const retry = page.getByRole("link", { name: "Try again" });
+    await expect(retry).toHaveAttribute("href", target);
+    await retry.click();
+    await expect(page.getByLabel("Tag")).toHaveValue("systems");
+    await expect(
+      page.getByText("Search is unavailable", { exact: true }),
+    ).toBeVisible();
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(width);
+  }
+});
+
 test("reads rich and short specimens and exercises the discussion states", async ({
   page,
 }) => {

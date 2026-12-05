@@ -211,7 +211,8 @@ export function ReaderIdentity({
       )}
       {googleOutcome === "deleted" && (
         <Alert tone="success">
-          You’ve been signed out. Your account deletion is processing.
+          You’ve been signed out. Your deletion request was accepted and account
+          cleanup is in progress.
         </Alert>
       )}
       {googleOutcome === "cancelled" && (

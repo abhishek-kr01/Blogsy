@@ -7,6 +7,7 @@ import { cn } from "@/lib/utils";
 export function Dialog({
   trigger,
   triggerIcon,
+  triggerDisabled = false,
   title,
   description,
   children,
@@ -16,6 +17,7 @@ export function Dialog({
 }: {
   trigger: string;
   triggerIcon?: ReactNode;
+  triggerDisabled?: boolean;
   title: string;
   description: string;
   children?: ReactNode;
@@ -46,7 +48,10 @@ export function Dialog({
         size={triggerIcon ? "icon" : undefined}
         aria-label={triggerIcon ? trigger : undefined}
         aria-haspopup="dialog"
+        aria-disabled={triggerDisabled || undefined}
+        className="aria-disabled:cursor-not-allowed aria-disabled:bg-disabled aria-disabled:text-disabled-foreground"
         onClick={() => {
+          if (triggerDisabled) return;
           setOpened(true);
           dialog.current?.showModal();
         }}

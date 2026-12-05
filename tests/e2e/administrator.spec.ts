@@ -139,11 +139,26 @@ test("isolates password-only state, enrolls MFA, verifies both sign-in factors a
     await page.goto(base + "/studio/settings/security");
     await page.getByRole("button", { name: "Sign out", exact: true }).click();
     await page.waitForURL("**/studio/sign-in");
+    await page.route("**/api/v1/auth/mfa/status", (route) => route.abort(), {
+      times: 1,
+    });
     await signIn(page);
     await page.waitForURL("**/studio/mfa");
+    await expect(page.getByRole("main").getByRole("alert")).toContainText(
+      "Could not check your verification session.",
+    );
+    await page.getByRole("button", { name: "Try again" }).click();
     await page.getByRole("button", { name: "Use recovery code" }).click();
+    await expect(
+      page.getByText("Each code works once.", { exact: false }),
+    ).toBeVisible();
+    await expect(
+      page.getByLabel("Recovery code", { exact: true }),
+    ).toHaveAttribute("autocomplete", "off");
     await page.getByLabel("Recovery code", { exact: true }).fill(recovery);
-    await page.getByRole("button", { name: "Verify", exact: true }).click();
+    await page
+      .getByRole("button", { name: "Verify recovery code", exact: true })
+      .click();
     await expect(
       page.getByRole("heading", { name: "Studio overview" }),
     ).toBeVisible();
@@ -240,6 +255,7 @@ test("creates and edits private drafts, manages taxonomy, duplicates content, an
     await expect(content.locator("strong")).toHaveText("A formatted paragraph");
     await content.press("End");
     await content.press("Enter");
+    await page.getByRole("button", { name: "More formatting" }).click();
     await page.getByRole("button", { name: "Code block", exact: true }).click();
     await content.pressSequentially("const editorial = true;");
     await expect(content.locator("pre")).toContainText(
@@ -371,6 +387,7 @@ test("creates and edits private drafts, manages taxonomy, duplicates content, an
     await expect(page.getByRole("dialog")).toBeHidden();
     await content.click();
     await content.press("Control+Home");
+    await page.getByRole("button", { name: "More formatting" }).press("Enter");
     await page
       .getByRole("button", { name: "Insert table", exact: true })
       .click();
@@ -569,9 +586,37 @@ test("creates and edits private drafts, manages taxonomy, duplicates content, an
         path: testInfo.outputPath("m3c-publish-desktop.png"),
         animations: "disabled",
       });
+    let publicationKey: string | undefined;
+    await page.route(
+      "**/api/v1/admin/articles/*/publish",
+      async (route) => {
+        publicationKey = route.request().postDataJSON().requestKey;
+        await route.abort();
+      },
+      { times: 1 },
+    );
     await publishDialog
       .getByRole("button", { name: "Confirm publication" })
       .click();
+    await expect(
+      page
+        .getByRole("alert")
+        .filter({ hasText: "Publication could not be confirmed." }),
+    ).toBeVisible();
+    await page
+      .getByRole("button", { name: "Publish article", exact: true })
+      .click();
+    const confirmedRequest = page.waitForRequest(
+      (request) =>
+        request.url().endsWith("/publish") && request.method() === "POST",
+    );
+    await publishDialog
+      .getByRole("button", { name: "Confirm publication" })
+      .click();
+    expect(publicationKey).toBeTruthy();
+    expect((await confirmedRequest).postDataJSON().requestKey).toBe(
+      publicationKey,
+    );
     await expect(
       page.getByRole("status").filter({ hasText: "Article is published." }),
     ).toBeVisible({ timeout: 20_000 });
@@ -615,6 +660,16 @@ test("creates and edits private drafts, manages taxonomy, duplicates content, an
       ]);
       const readerPage = await readerContext.newPage();
       await readerPage.goto(base + previousPath);
+      await expect(
+        readerPage.getByRole("progressbar", { name: "Reading progress" }),
+      ).toHaveCount(0);
+      const copyCode = readerPage
+        .getByRole("button", { name: "Copy code" })
+        .first();
+      await copyCode.click();
+      await expect(copyCode.locator("..").getByRole("status")).toHaveText(
+        /Code copied|Could not copy/,
+      );
       await readerPage
         .getByRole("button", { name: "Save article", exact: true })
         .click();
@@ -752,6 +807,14 @@ test("creates and edits private drafts, manages taxonomy, duplicates content, an
         .getByRole("button", { name: "Publish update", exact: true })
         .click();
       await page.getByRole("button", { name: "Confirm publication" }).click();
+      await expect(
+        page
+          .getByRole("status")
+          .filter({ hasText: "Article update is published." }),
+      ).toBeVisible({ timeout: 20_000 });
+      await expect(
+        page.getByRole("button", { name: "Publish update", exact: true }),
+      ).toBeFocused();
       await expect(liveLink).toHaveAttribute("href", nextPath, {
         timeout: 20_000,
       });

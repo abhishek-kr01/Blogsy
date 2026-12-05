@@ -24,7 +24,7 @@ import { FormattingBar } from "./workspace";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/fields";
 import { Alert } from "@/components/ui/feedback";
-import { Dialog } from "@/components/ui/overlays";
+import { Dialog, Popover } from "@/components/ui/overlays";
 import {
   accountRequest,
   authError,
@@ -126,13 +126,6 @@ function Toolbar({ editor }: { editor: Editor }) {
     ["Bold", () => chain().toggleBold().run(), editor.isActive("bold")],
     ["Italic", () => chain().toggleItalic().run(), editor.isActive("italic")],
     [
-      "Underline",
-      () => chain().toggleUnderline().run(),
-      editor.isActive("underline"),
-    ],
-    ["Strike", () => chain().toggleStrike().run(), editor.isActive("strike")],
-    ["Inline code", () => chain().toggleCode().run(), editor.isActive("code")],
-    [
       "Bulleted list",
       () => chain().toggleBulletList().run(),
       editor.isActive("bulletList"),
@@ -142,6 +135,17 @@ function Toolbar({ editor }: { editor: Editor }) {
       () => chain().toggleOrderedList().run(),
       editor.isActive("orderedList"),
     ],
+    ["Undo", () => chain().undo().run()],
+    ["Redo", () => chain().redo().run()],
+  ];
+  const more: typeof buttons = [
+    [
+      "Underline",
+      () => chain().toggleUnderline().run(),
+      editor.isActive("underline"),
+    ],
+    ["Strike", () => chain().toggleStrike().run(), editor.isActive("strike")],
+    ["Inline code", () => chain().toggleCode().run(), editor.isActive("code")],
     [
       "Quote",
       () => chain().toggleBlockquote().run(),
@@ -163,8 +167,6 @@ function Toolbar({ editor }: { editor: Editor }) {
       () =>
         chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(),
     ],
-    ["Undo", () => chain().undo().run()],
-    ["Redo", () => chain().redo().run()],
   ];
   return (
     <FormattingBar>
@@ -198,6 +200,26 @@ function Toolbar({ editor }: { editor: Editor }) {
         </Button>
       ))}
       <LinkControl editor={editor} />
+      <Popover label="More formatting">
+        <div className="grid gap-1">
+          {more.map(([label, action, active]) => (
+            <Button
+              key={label}
+              variant={active ? "secondary" : "ghost"}
+              className="justify-start"
+              aria-pressed={active}
+              onClick={(event) => {
+                event.currentTarget
+                  .closest<HTMLElement>("[popover]")
+                  ?.hidePopover();
+                action();
+              }}
+            >
+              {label}
+            </Button>
+          ))}
+        </div>
+      </Popover>
       <MediaPicker
         label="Insert image"
         onSelect={(attrs) =>

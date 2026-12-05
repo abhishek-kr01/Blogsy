@@ -12,18 +12,13 @@ export function AccountControls({
 }) {
   return (
     <div className="flex shrink-0 items-center gap-2">
-      <Popover label="Notifications" icon={<Bell aria-hidden="true" />}>
-        <p className="ds-label">Notifications</p>
-        {studio ? (
-          <p className="ds-support mt-2">
-            Studio notifications are unavailable.
-          </p>
-        ) : (
+      {!studio && (
+        <Popover label="Notifications" icon={<Bell aria-hidden="true" />}>
           <ShellLink href="/my-library/notifications">
             View notifications
           </ShellLink>
-        )}
-      </Popover>
+        </Popover>
+      )}
       <Popover
         label={studio ? "Administrator account" : "Reader account"}
         icon={<UserRound aria-hidden="true" />}

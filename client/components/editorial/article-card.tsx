@@ -62,7 +62,7 @@ export function ArticleCard({
           />
         </div>
       )}
-      <div className="grid min-w-0 gap-2 break-words">
+      <div className="grid min-w-0 content-start gap-2 break-words">
         {topic && <div className="ds-meta">{topic}</div>}
         <Heading
           className={cn(
