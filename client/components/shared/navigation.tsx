@@ -24,8 +24,10 @@ export function NavLink({
 
 export function Breadcrumb({
   items,
+  canNavigate,
 }: {
   items: readonly { label: string; href?: string }[];
+  canNavigate?: () => boolean;
 }) {
   return (
     <nav aria-label="Breadcrumb">
@@ -43,7 +45,19 @@ export function Breadcrumb({
                 {label}
               </span>
             ) : href ? (
-              <Link href={href}>{label}</Link>
+              <Link
+                href={href}
+                prefetch={canNavigate ? false : undefined}
+                onNavigate={
+                  canNavigate
+                    ? (event) => {
+                        if (!canNavigate()) event.preventDefault();
+                      }
+                    : undefined
+                }
+              >
+                {label}
+              </Link>
             ) : (
               <span>{label}</span>
             )}

@@ -34,6 +34,16 @@ import { authCollections } from "./store.ts";
 import { AccountError, accountService, recentProof } from "./account.ts";
 import { createGoogleProvider, googleService } from "./google.ts";
 import type { GoogleProvider } from "./google.ts";
+import { editorial } from "../editorial/service.ts";
+import {
+  articleQuery,
+  draftInput,
+  draftVersion,
+  objectId,
+  paging,
+  taxonomyInput,
+  taxonomyKinds,
+} from "../editorial/schema.ts";
 import { administrator } from "./admin.ts";
 
 const csrfAge = 30 * 60_000;
@@ -230,6 +240,7 @@ export function authRouter({
   });
 
   const parse = express.json({ limit: "4kb", strict: true });
+  const parseDraft = express.json({ limit: "640kb", strict: true });
   function mutation<T extends z.ZodType>(
     path: string,
     schema: T,
@@ -240,6 +251,7 @@ export function authRouter({
       response: Response,
     ) => Promise<unknown>,
     method: "post" | "patch" | "delete" = "post",
+    draftBody = false,
   ) {
     router[method](
       path.startsWith("/") ? path : "/auth/" + path,
@@ -273,9 +285,10 @@ export function authRouter({
             "Request could not be verified.",
           );
         response.locals.authContext = context;
+        if (draftBody) await owner(context, request);
         next();
       },
-      parse,
+      draftBody ? parseDraft : parse,
       async (request, response) => {
         const parsed = schema.safeParse(request.body);
         if (!parsed.success)
@@ -516,6 +529,138 @@ export function authRouter({
         "Sign in to Studio and verify MFA.",
       );
     return actor;
+  }
+  async function editorialFor(context: Context, request: Request) {
+    const actor = await owner(context, request);
+    return editorial(context.db, context.client, actor.user._id);
+  }
+  function editorialId(request: Request) {
+    const id = objectId.safeParse(request.params.id);
+    if (!id.success)
+      throw new AccountError(
+        404,
+        "NOT_FOUND",
+        "The requested editorial item could not be found.",
+      );
+    return new mongo.ObjectId(id.data);
+  }
+  function editorialGet(
+    path: string,
+    handle: (
+      service: ReturnType<typeof editorial>,
+      request: Request,
+    ) => Promise<unknown>,
+  ) {
+    router.get(path, noStore, async (request, response) => {
+      const context = await database();
+      if (!context) return unavailable(response);
+      return success(
+        response,
+        await handle(await editorialFor(context, request), request),
+      );
+    });
+  }
+  function query<T extends z.ZodType>(
+    schema: T,
+    request: Request,
+  ): z.output<T> {
+    const result = schema.safeParse(request.query);
+    if (!result.success)
+      throw new AccountError(
+        422,
+        "VALIDATION_ERROR",
+        "Check the selected search and page options.",
+      );
+    return result.data;
+  }
+  editorialGet("/admin/articles", (articles, request) =>
+    articles.list(query(articleQuery, request)),
+  );
+  editorialGet("/admin/articles/:id", (articles, request) =>
+    articles.get(editorialId(request)),
+  );
+  mutation(
+    "/admin/articles",
+    empty,
+    async (_input, context, request, response) =>
+      success(
+        response,
+        await (await editorialFor(context, request)).create(),
+        201,
+      ),
+  );
+  mutation(
+    "/admin/articles/:id/duplicate",
+    empty,
+    async (_input, context, request, response) =>
+      success(
+        response,
+        await (
+          await editorialFor(context, request)
+        ).duplicate(editorialId(request)),
+        201,
+      ),
+  );
+  mutation(
+    "/admin/articles/:id",
+    z
+      .object({ expectedDraftVersion: draftVersion, draft: draftInput })
+      .strict(),
+    async (input, context, request, response) =>
+      success(
+        response,
+        await (
+          await editorialFor(context, request)
+        ).update(editorialId(request), input.expectedDraftVersion, input.draft),
+      ),
+    "patch",
+    true,
+  );
+  mutation(
+    "/admin/articles/:id/checkpoint",
+    z.object({ expectedDraftVersion: draftVersion }).strict(),
+    async (input, context, request, response) => {
+      const result = await (
+        await editorialFor(context, request)
+      ).checkpoint(editorialId(request), input.expectedDraftVersion);
+      return success(response, result, result.created ? 201 : 200);
+    },
+  );
+  for (const kind of taxonomyKinds) {
+    const path = "/admin/" + kind;
+    editorialGet(path, (editorial, request) =>
+      editorial.taxonomyList(kind, query(paging, request)),
+    );
+    mutation(path, taxonomyInput, async (input, context, request, response) =>
+      success(
+        response,
+        await (await editorialFor(context, request)).saveTaxonomy(kind, input),
+        201,
+      ),
+    );
+    mutation(
+      path + "/:id",
+      taxonomyInput,
+      async (input, context, request, response) =>
+        success(
+          response,
+          await (
+            await editorialFor(context, request)
+          ).saveTaxonomy(kind, input, editorialId(request)),
+        ),
+      "patch",
+    );
+    mutation(
+      path + "/:id",
+      empty,
+      async (_input, context, request, response) => {
+        await (
+          await editorialFor(context, request)
+        ).deleteTaxonomy(kind, editorialId(request));
+        return response.status(204).end();
+      },
+      "delete",
+    );
   }
   router.get("/auth/mfa/status", noStore, async (request, response) => {
     const context = await database();

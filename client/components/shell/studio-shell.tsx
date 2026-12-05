@@ -61,8 +61,8 @@ function StudioNavigation({
         const href =
           owner && label === "Settings"
             ? "/studio/settings/security"
-            : owner && label === "Publishing"
-              ? undefined
+            : owner && label === "Organization"
+              ? "/studio/content/categories"
               : destination;
         const content = (
           <>
@@ -75,7 +75,11 @@ function StudioNavigation({
             key={label}
             href={href}
             prefetch={owner ? false : undefined}
-            activeGroup={href !== "/studio"}
+            activeGroup={
+              label === "Organization" && owner
+                ? "/studio/content"
+                : href !== "/studio"
+            }
             title={sidebar ? label : undefined}
             className={cn("min-w-0", linkClass)}
           >
@@ -119,9 +123,11 @@ export function StudioShell({
   const publishing = path.startsWith("/studio/articles");
   const breadcrumbs = publishing
     ? [{ label: "Studio", href: "/studio" }, { label: "Publishing" }]
-    : path.startsWith("/studio/settings")
-      ? [{ label: "Studio", href: "/studio" }, { label: "Security" }]
-      : [{ label: "Overview" }];
+    : path.startsWith("/studio/content/")
+      ? [{ label: "Studio", href: "/studio" }, { label: "Organization" }]
+      : path.startsWith("/studio/settings")
+        ? [{ label: "Studio", href: "/studio" }, { label: "Security" }]
+        : [{ label: "Overview" }];
 
   return (
     <div className="flex min-h-dvh">

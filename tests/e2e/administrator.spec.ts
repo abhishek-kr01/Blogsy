@@ -56,6 +56,9 @@ test("isolates password-only state, enrolls MFA, verifies both sign-in factors a
     await page.setViewportSize({ width: 390, height: 844 });
     await page.emulateMedia({ colorScheme: "dark" });
     expect((await request.get(base + "/studio")).status()).toBe(404);
+    expect((await request.get(base + "/studio/articles/new")).status()).toBe(
+      404,
+    );
     expect((await request.get(base + "/api/v1/admin/me")).status()).toBe(401);
     await signIn(page);
     await page.waitForURL("**/studio/mfa/enroll");
@@ -110,7 +113,7 @@ test("isolates password-only state, enrolls MFA, verifies both sign-in factors a
     ).toBeLessThanOrEqual(390);
     expect(
       (await page.request.get(base + "/studio/articles/new")).status(),
-    ).toBe(404);
+    ).toBe(200);
     expect(
       (
         await page.request.get(base + "/studio/articles/example/preview")
@@ -149,6 +152,285 @@ test("isolates password-only state, enrolls MFA, verifies both sign-in factors a
       ),
       db.collection("activityLogs").deleteMany({ actorId: id }),
       db.collection("users").deleteOne({ _id: id }),
+    ]);
+    await client.close();
+  }
+});
+
+test("creates and edits private drafts, manages taxonomy, duplicates content, and preserves a stale tab", async ({
+  page,
+  context,
+  request,
+}, testInfo) => {
+  test.setTimeout(90_000);
+  const client = new mongo.MongoClient(uri!);
+  const db = client.db("blogsy_v2_test");
+  const settings = loadAuthSettings(
+    { AUTH_TOTP_ENCRYPTION_KEY: randomBytes(32).toString("hex") },
+    false,
+  );
+  const owner = await provisionOwner(db, client, settings, { email, password });
+  const suffix = randomBytes(4).toString("hex");
+  const names = [
+    "Engineering " + suffix,
+    "Backend " + suffix,
+    "Systems " + suffix,
+  ];
+  const kinds = ["categories", "tags", "series"];
+  const singulars = ["category", "tag", "series"];
+  try {
+    expect((await request.get(base + "/api/v1/admin/articles")).status()).toBe(
+      401,
+    );
+    expect(
+      (await request.get(base + "/studio/content/categories")).status(),
+    ).toBe(404);
+    await signIn(page);
+    await page.waitForURL("**/studio/mfa/enroll");
+    await page.getByRole("button", { name: "Show setup key" }).click();
+    const setup = await page.locator("code").textContent();
+    if (!setup) throw new Error("Missing authenticator setup");
+    await page
+      .getByLabel("Authentication code")
+      .fill(await generate({ secret: setup, epoch: timestamp() - 30 }));
+    await page.getByRole("button", { name: "Verify", exact: true }).click();
+    await page.getByLabel("I saved my recovery codes").check();
+    await page.getByRole("button", { name: "Continue to Studio" }).click();
+    await expect(
+      page.getByRole("heading", { name: "Studio overview" }),
+    ).toBeVisible();
+
+    for (const [index, kind] of kinds.entries()) {
+      await page.goto(base + "/studio/content/" + kind);
+      const singular = singulars[index]!;
+      await page.getByRole("button", { name: "New " + singular }).click();
+      await page.getByLabel("Name", { exact: true }).fill(names[index]!);
+      await page.getByLabel("Description").fill("Local editorial test");
+      await page.getByRole("button", { name: "Save " + singular }).click();
+      await expect(
+        page.getByText(names[index]!, { exact: true }),
+      ).toBeVisible();
+      if (index === 0) {
+        await page.getByRole("button", { name: "Edit", exact: true }).click();
+        await page.getByLabel("Description").fill("Updated local category");
+        await page.getByRole("button", { name: "Save category" }).click();
+        await expect(page.getByText(/Updated local category/)).toBeVisible();
+        await scan(page);
+      }
+    }
+
+    await page.goto(base + "/studio/articles");
+    await page.getByRole("link", { name: "New article" }).click();
+    await page.getByRole("button", { name: "Create draft" }).click();
+    await page.waitForURL("**/studio/articles/*/edit");
+    const editorURL = page.url();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: "light" });
+    await page
+      .getByLabel("Title", { exact: true })
+      .fill("Private draft " + suffix);
+    const content = page.getByRole("textbox", { name: "Article content" });
+    await content.click();
+    await page.getByRole("button", { name: "Bold", exact: true }).click();
+    await content.pressSequentially("A formatted paragraph");
+    await expect(content.locator("strong")).toHaveText("A formatted paragraph");
+    await content.press("End");
+    await content.press("Enter");
+    await page.getByRole("button", { name: "Code block", exact: true }).click();
+    await content.pressSequentially("const editorial = true;");
+    await expect(content.locator("pre")).toContainText(
+      "const editorial = true;",
+    );
+    await page
+      .getByRole("button", { name: "Article settings", exact: true })
+      .click();
+    const panel = page.getByRole("complementary", { name: "Article settings" });
+    await panel.getByLabel("Subtitle").fill("A private subtitle");
+    await panel
+      .getByLabel("Primary category")
+      .selectOption({ label: names[0] });
+    await panel
+      .getByLabel("Series", { exact: true })
+      .selectOption({ label: names[2] });
+    await panel.getByLabel(names[1]!).check();
+    const checkpointPath = "**/api/v1/admin/articles/*/checkpoint";
+    await page.route(checkpointPath, (route) =>
+      route.fulfill({
+        status: 503,
+        json: {
+          success: false,
+          error: {
+            code: "SERVICE_UNAVAILABLE",
+            message: "Revision temporarily unavailable.",
+          },
+        },
+      }),
+    );
+    await panel.getByLabel("SEO description").fill("Private metadata");
+    await page.getByRole("button", { name: "Save draft", exact: true }).click();
+    await expect(
+      page
+        .getByRole("alert")
+        .filter({ hasText: "Revision temporarily unavailable." }),
+    ).toBeVisible();
+    await page.unroute(checkpointPath);
+    await page
+      .getByRole("button", { name: "Retry revision save", exact: true })
+      .click();
+    await expect(
+      page.getByRole("status").filter({ hasText: "Revision 1 saved." }),
+    ).toBeVisible();
+    await scan(page);
+    if (!process.env.CI)
+      await page.screenshot({
+        path: testInfo.outputPath("m3a-editor-desktop.png"),
+        animations: "disabled",
+      });
+    await page.reload();
+    await expect(page.getByLabel("Title", { exact: true })).toHaveValue(
+      "Private draft " + suffix,
+    );
+    await expect(content.locator("strong")).toHaveText("A formatted paragraph");
+
+    const stale = await context.newPage();
+    try {
+      await stale.goto(editorURL);
+      await expect(stale.getByLabel("Title", { exact: true })).toHaveValue(
+        "Private draft " + suffix,
+      );
+      await page
+        .getByLabel("Title", { exact: true })
+        .fill("Current draft " + suffix);
+      await expect(
+        page.getByRole("status").filter({ hasText: /^Saved$/ }),
+      ).toBeVisible();
+      await stale.getByLabel("Title", { exact: true }).fill("Stale local edit");
+      await expect(
+        stale.getByRole("status").filter({ hasText: "Version conflict" }),
+      ).toBeVisible();
+      await expect(stale.getByLabel("Title", { exact: true })).toHaveValue(
+        "Stale local edit",
+      );
+      await stale
+        .getByRole("button", { name: "Reload saved draft", exact: true })
+        .click();
+      await expect(stale.getByRole("dialog")).toBeVisible();
+      await stale
+        .getByRole("button", { name: "Discard local edits and reload" })
+        .click();
+      await expect(stale.getByLabel("Title", { exact: true })).toHaveValue(
+        "Current draft " + suffix,
+      );
+    } finally {
+      await stale.close();
+    }
+
+    const articleId = new URL(editorURL).pathname.split("/").at(-2);
+    let lostResponse = false;
+    await page.route("**/api/v1/admin/articles/" + articleId, async (route) => {
+      if (lostResponse || route.request().method() !== "PATCH") {
+        await route.continue();
+        return;
+      }
+      const accepted = await route.fetch();
+      expect(accepted.status()).toBe(200);
+      lostResponse = true;
+      await route.abort();
+    });
+    await page
+      .getByLabel("Title", { exact: true })
+      .fill("Reconciled draft " + suffix);
+    await expect(
+      page.getByRole("status").filter({ hasText: /^Saved$/ }),
+    ).toBeVisible();
+    expect(lostResponse).toBe(true);
+    await page.unroute("**/api/v1/admin/articles/" + articleId);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page
+      .getByRole("button", { name: "Article settings", exact: true })
+      .click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(page.getByRole("dialog").getByLabel("Subtitle")).toHaveValue(
+      "A private subtitle",
+    );
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth),
+    ).toBeLessThanOrEqual(390);
+    if (!process.env.CI)
+      await page.screenshot({
+        path: testInfo.outputPath("m3a-metadata-mobile.png"),
+        animations: "disabled",
+      });
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toBeHidden();
+    await content.click();
+    await content.press("Control+Home");
+    await page
+      .getByRole("button", { name: "Insert table", exact: true })
+      .click();
+    await expect(content.locator("table")).toBeVisible();
+    for (const width of [390, 768]) {
+      await page.setViewportSize({ width, height: 844 });
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+    }
+    await expect(
+      page.getByRole("status").filter({ hasText: /^Saved$/ }),
+    ).toBeVisible();
+
+    await page.goto(base + "/studio/articles");
+    await expect(
+      page.getByRole("link", { name: "Reconciled draft " + suffix }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Duplicate draft" }).click();
+    await page.getByRole("button", { name: "Duplicate", exact: true }).click();
+    await expect(page).not.toHaveURL(editorURL);
+    await expect(page.getByLabel("Title", { exact: true })).toHaveValue(
+      "Reconciled draft " + suffix,
+    );
+    const copyId = new URL(page.url()).pathname.split("/").at(-2);
+    const copy = await page.request.get(
+      base + "/api/v1/admin/articles/" + copyId,
+    );
+    const { slug } = (await copy.json()).data.draft;
+    expect((await request.get(base + "/articles/" + slug)).status()).toBe(404);
+    expect(
+      (
+        await page.request.get(base + "/studio/articles/" + copyId + "/preview")
+      ).status(),
+    ).toBe(404);
+
+    await page.goto(base + "/studio/content/categories");
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await page.getByRole("button", { name: "Delete category" }).click();
+    await expect(
+      page.getByRole("alert").filter({ hasText: /retained revisions/ }),
+    ).toBeVisible();
+  } finally {
+    const articles = db.collection("articles");
+    const articleIds = (
+      await articles
+        .find({ authorId: owner }, { projection: { _id: 1 } })
+        .toArray()
+    ).map((row) => row._id);
+    await Promise.all([
+      articles.deleteMany({ authorId: owner }),
+      ...["articleRevisions", "articleSlugs"].map((collection) =>
+        db
+          .collection(collection)
+          .deleteMany({ articleId: { $in: articleIds } }),
+      ),
+      ...kinds.map((kind, index) =>
+        db.collection(kind).deleteMany({ name: names[index] }),
+      ),
+      ...["sessions", "authTokens", "mfaRecoveryCodes"].map((collection) =>
+        db.collection(collection).deleteMany({ userId: owner }),
+      ),
+      db.collection("activityLogs").deleteMany({ actorId: owner }),
+      db.collection("users").deleteOne({ _id: owner }),
     ]);
     await client.close();
   }

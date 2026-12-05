@@ -9,6 +9,7 @@ import { authRouter } from "./modules/auth/http.ts";
 import { startAuthMail } from "./modules/auth/mail.ts";
 import { loadAuthSettings } from "./modules/auth/settings.ts";
 import { migrateAuth } from "./modules/auth/store.ts";
+import { migrateEditorial } from "./modules/editorial/store.ts";
 
 const dev = process.argv.includes("--dev");
 const env = loadEnv(process.env, dev);
@@ -35,6 +36,7 @@ async function authDatabase() {
     if (!hello.setName && hello.msg !== "isdbgrid")
       throw new Error("Authentication requires transaction-capable MongoDB");
     await migrateAuth(connected.db);
+    await migrateEditorial(connected.db);
     authReady = true;
     return true;
   })().catch(() => {

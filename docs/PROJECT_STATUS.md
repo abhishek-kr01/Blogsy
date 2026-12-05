@@ -60,6 +60,10 @@ Manual screen-reader, native picker popup, and actual Safari and mobile-device c
 
 ## M2 identity and access
 
-**M2 is complete on `dev`.** M2A, M2B and M2C meet the PRD and SDD identity exit criteria. Review and regression checks covered reader identity and account recovery, Google OIDC and explicit linking, enforced reader ownership, opaque reader and administrator sessions, mandatory administrator MFA, offline owner recovery, and server-side Studio authorization. Publishing, editor and private preview remain gated for M3. M3 has not started.
+**M2 is complete on `dev`.** M2A, M2B and M2C meet the PRD and SDD identity exit criteria. Review and regression checks covered reader identity and account recovery, Google OIDC and explicit linking, enforced reader ownership, opaque reader and administrator sessions, mandatory administrator MFA, offline owner recovery, and server-side Studio authorization.
 
 Release readiness still requires live Atlas, Google sign-in and recent proof, Resend sender-domain and inbox verification, Render ingress and memory sizing, physical authenticator checks, managed backup restoration, restore-safe deletion, manual assistive-technology checks, and actual Safari and mobile-device testing. Avatar upload and feature-dependent deletion cleanup remain with their scheduled milestones.
+
+## M3A editorial foundation
+
+M3A adds private Tiptap drafts, autosave and checkpoints, draft slug reservations, and taxonomy management behind Studio MFA. Final review corrected checkpoint retries and formatted soft-break handling. The [implementation record](technical/M3A_IMPLEMENTATION.md) covers verification and deferred work. M3A closure awaits hosted Foundation CI.

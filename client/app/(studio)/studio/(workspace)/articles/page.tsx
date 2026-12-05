@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { ArticleList } from "@/components/editorial/article-management";
+import { currentOwner } from "@/lib/current-owner";
 
-export default function Publishing() {
+export default async function Publishing() {
   if (
     process.env.NODE_ENV === "development" &&
     process.env.BLOGSY_ADMIN_ENABLED !== "1"
@@ -29,5 +31,6 @@ export default function Publishing() {
       </div>
     );
   }
-  notFound();
+  if (!(await currentOwner())) notFound();
+  return <ArticleList />;
 }

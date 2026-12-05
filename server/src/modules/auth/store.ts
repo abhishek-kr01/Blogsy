@@ -125,7 +125,7 @@ export function authCollections(db: mongo.Db) {
     }>("mfaRecoveryCodes"),
     activity: db.collection<{
       actorId: mongo.ObjectId;
-      entityType: "USER";
+      entityType: "USER" | "ARTICLE" | "TAXONOMY";
       entityId: mongo.ObjectId;
       action: string;
       safeMetadata: Record<string, string>;

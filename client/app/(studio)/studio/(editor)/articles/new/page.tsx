@@ -1,4 +1,6 @@
 import { notFound } from "next/navigation";
+import { NewDraft } from "@/components/editorial/article-management";
+import { currentOwner } from "@/lib/current-owner";
 
 export default async function NewArticle() {
   if (
@@ -8,5 +10,6 @@ export default async function NewArticle() {
     const { EditorShell } = await import("@/components/shell/editor-shell");
     return <EditorShell mode="new" />;
   }
-  notFound();
+  if (!(await currentOwner())) notFound();
+  return <NewDraft />;
 }

@@ -10,11 +10,15 @@ export function ShellLink({
   ...props
 }: Omit<ComponentProps<typeof NavLink>, "active" | "href" | "onClick"> & {
   href: string;
-  activeGroup?: boolean;
+  activeGroup?: boolean | string;
 }) {
   const pathname = usePathname();
   const active =
-    pathname === href || (activeGroup && pathname.startsWith(`${href}/`));
+    pathname === href ||
+    (Boolean(activeGroup) &&
+      pathname.startsWith(
+        `${typeof activeGroup === "string" ? activeGroup : href}/`,
+      ));
 
   function closeOverlay(event: MouseEvent<HTMLAnchorElement>) {
     if (event.metaKey || event.ctrlKey || event.altKey || event.shiftKey)

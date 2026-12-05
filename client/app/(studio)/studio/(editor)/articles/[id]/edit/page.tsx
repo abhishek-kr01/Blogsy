@@ -1,4 +1,6 @@
 import { notFound } from "next/navigation";
+import { EditDraft } from "@/components/editorial/draft-editor";
+import { currentOwner } from "@/lib/current-owner";
 
 export default async function EditArticle({
   params,
@@ -33,5 +35,7 @@ export default async function EditArticle({
       </EditorShell>
     );
   }
-  notFound();
+  const { id } = await params;
+  if (!/^[a-f0-9]{24}$/.test(id) || !(await currentOwner())) notFound();
+  return <EditDraft key={id} id={id} />;
 }
