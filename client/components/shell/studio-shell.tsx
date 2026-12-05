@@ -65,7 +65,9 @@ function StudioNavigation({
               ? "/studio/media"
               : owner && label === "Organization"
                 ? "/studio/content/categories"
-                : destination;
+                : owner && label === "Community"
+                  ? "/studio/community/discussions"
+                  : destination;
         const content = (
           <>
             <Icon aria-hidden="true" className="size-4 shrink-0" />
@@ -80,7 +82,9 @@ function StudioNavigation({
             activeGroup={
               label === "Organization" && owner
                 ? "/studio/content"
-                : href !== "/studio"
+                : label === "Community" && owner
+                  ? "/studio/community"
+                  : href !== "/studio"
             }
             title={sidebar ? label : undefined}
             className={cn("min-w-0", linkClass)}

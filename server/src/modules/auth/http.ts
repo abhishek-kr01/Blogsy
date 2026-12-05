@@ -30,7 +30,7 @@ import {
 } from "./crypto.ts";
 import type { AuthSettings } from "./settings.ts";
 import { createAuthService } from "./service.ts";
-import { authCollections } from "./store.ts";
+import { authCollections, type User } from "./store.ts";
 import { AccountError, accountService, recentProof } from "./account.ts";
 import { createGoogleProvider, googleService } from "./google.ts";
 import type { GoogleProvider } from "./google.ts";
@@ -52,7 +52,8 @@ import {
   taxonomyInput,
   taxonomyKinds,
 } from "../editorial/schema.ts";
-import { administrator } from "./admin.ts";
+import { administrator, guardAdminSession } from "./admin.ts";
+import { registerCommunity } from "../community/http.ts";
 
 const csrfAge = 30 * 60_000;
 const minutes = 60_000;
@@ -752,6 +753,102 @@ export function authRouter({
   router.get("/me/avatar/:id", noStore, (request, response) =>
     serveImage(request, response, true),
   );
+  const accountRequired = () =>
+    new AccountError(401, "AUTH_REQUIRED", "Sign in to continue.");
+  async function communityActor(
+    context: Context,
+    request: Request,
+    gate: "reader" | "member" | "owner",
+  ) {
+    if (gate === "owner") return owner(context, request);
+    const auth = service(context);
+    const raw = authorization(request);
+    const actor =
+      (await auth.current(raw, false)) ??
+      (gate === "member" ? await auth.current(raw, false, "ADMIN") : null);
+    if (!actor) throw accountRequired();
+    return actor;
+  }
+  function communityGet(
+    path: string,
+    gate: "public" | "reader" | "member" | "owner",
+    handle: (
+      db: Context["db"],
+      request: Request,
+      actor: Awaited<ReturnType<typeof communityActor>> | null,
+    ) => Promise<unknown>,
+  ) {
+    router.get(path, noStore, async (request, response) => {
+      const context = await database();
+      if (!context) return unavailable(response);
+      const actor =
+        gate === "public" ? null : await communityActor(context, request, gate);
+      return success(response, await handle(context.db, request, actor));
+    });
+  }
+  function communityWrite<T extends z.ZodType>(
+    method: "put" | "post" | "delete" | "patch",
+    path: string,
+    schema: T,
+    gate: "reader" | "member" | "owner",
+    run: (
+      db: Context["db"],
+      input: z.output<T>,
+      request: Request,
+      user: User,
+      session: mongo.ClientSession,
+    ) => Promise<unknown>,
+    status = 200,
+    abuse?: { action: string; limit: number },
+  ) {
+    mutation(
+      path,
+      schema,
+      async (input, context, request, response) => {
+        const actor = await communityActor(context, request, gate);
+        if (
+          abuse &&
+          (await limited(
+            context,
+            request,
+            response,
+            abuse.action,
+            180,
+            10,
+            String(actor.user._id),
+            abuse.limit,
+          ))
+        )
+          return;
+        const result = await service(context).transaction(async (session) => {
+          const user =
+            actor.user.role === "ADMIN"
+              ? await guardAdminSession(context.db, actor, session)
+              : await accountService(
+                  context.db,
+                  context.client,
+                  settings,
+                ).guard(actor, session);
+          if (!user) throw accountRequired();
+          return run(context.db, input, request, user, session);
+        });
+        if (status === 204) return response.sendStatus(204);
+        return success(
+          response,
+          result === false ? { status: "received" } : result,
+          status === 201 && result === false ? 200 : status,
+        );
+      },
+      method,
+    );
+  }
+  registerCommunity({
+    get: communityGet,
+    write: communityWrite,
+    id: editorialId,
+    query,
+  });
+
   async function publishFor(context: Context, request: Request) {
     return publication(
       context.db,

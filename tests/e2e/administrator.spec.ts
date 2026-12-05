@@ -5,6 +5,8 @@ import { mongo } from "mongoose";
 import { generate } from "otplib";
 import sharp from "sharp";
 import { provisionOwner } from "../../server/dist/modules/auth/owner.js";
+import { authCollections } from "../../server/dist/modules/auth/store.js";
+import { createAuthService } from "../../server/dist/modules/auth/service.js";
 import { loadAuthSettings } from "../../server/dist/modules/auth/settings.js";
 
 const base = "http://127.0.0.1:4175";
@@ -163,7 +165,7 @@ test("creates and edits private drafts, manages taxonomy, duplicates content, an
   context,
   request,
 }, testInfo) => {
-  test.setTimeout(140_000);
+  test.setTimeout(165_000);
   const client = new mongo.MongoClient(uri!);
   const db = client.db("blogsy_v2_test");
   const settings = loadAuthSettings(
@@ -172,6 +174,7 @@ test("creates and edits private drafts, manages taxonomy, duplicates content, an
   );
   const owner = await provisionOwner(db, client, settings, { email, password });
   const suffix = randomBytes(4).toString("hex");
+  const readerId = new mongo.ObjectId();
   const names = [
     "Engineering " + suffix,
     "Backend " + suffix,
@@ -575,6 +578,111 @@ test("creates and edits private drafts, manages taxonomy, duplicates content, an
     const liveLink = page.getByRole("link", { name: "View published article" });
     const previousPath = await liveLink.getAttribute("href");
     if (!previousPath) throw Error("Missing canonical publication path");
+    const users = authCollections(db).users;
+    const reader = {
+      _id: readerId,
+      email: "community-" + suffix + "@example.test",
+      emailNormalized: "community-" + suffix + "@example.test",
+      displayName: "Community reader",
+      role: "READER" as const,
+      status: "ACTIVE" as const,
+      emailVerifiedAt: new Date(),
+      authVersion: 1,
+      commentRestricted: false,
+      historyEnabled: false,
+      historyGeneration: 0,
+      notificationPreferences: { replies: false },
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    };
+    await users.insertOne(reader);
+    const raw = await createAuthService(db, client, settings).establish(reader);
+    if (!raw) throw Error("Reader session was not established");
+    const readerContext = await context.browser()!.newContext({
+      viewport: { width: 390, height: 844 },
+      colorScheme: "dark",
+      bypassCSP: true,
+    });
+    try {
+      await readerContext.addCookies([
+        {
+          name: "blogsy_session_local",
+          value: raw,
+          url: base,
+          httpOnly: true,
+          sameSite: "Lax",
+        },
+      ]);
+      const readerPage = await readerContext.newPage();
+      await readerPage.goto(base + previousPath);
+      await readerPage
+        .getByRole("button", { name: "Save article", exact: true })
+        .click();
+      await expect(
+        readerPage.getByRole("button", { name: "Saved", exact: true }),
+      ).toHaveAttribute("aria-pressed", "true");
+      await readerPage.getByRole("button", { name: /Like article/ }).click();
+      await expect(
+        readerPage.getByRole("button", { name: /Liked/ }),
+      ).toHaveAttribute("aria-pressed", "true");
+      const firstComment = "First community comment " + suffix;
+      await readerPage.getByLabel("Write a comment").fill(firstComment);
+      await readerPage.getByRole("button", { name: "Post comment" }).click();
+      await expect(
+        readerPage
+          .getByRole("status")
+          .filter({ hasText: "Comment submitted for moderation." }),
+      ).toBeVisible();
+      expect(
+        await (await request.get(base + previousPath)).text(),
+      ).not.toContain(firstComment);
+      await readerPage.goto(base + "/my-library/discussions");
+      await expect(
+        readerPage.getByText(firstComment, { exact: true }),
+      ).toBeVisible();
+      const moderation = await context.newPage();
+      try {
+        await moderation.goto(base + "/studio/community/discussions");
+        const entry = moderation
+          .getByRole("listitem")
+          .filter({ hasText: firstComment });
+        await entry
+          .getByRole("button", { name: "Approve", exact: true })
+          .click();
+        await moderation
+          .getByRole("form", { name: "Approve comment" })
+          .getByLabel("Reason")
+          .fill("Verified browser discussion");
+        await moderation
+          .getByRole("button", { name: "Confirm decision" })
+          .click();
+        await expect(
+          moderation
+            .getByRole("status")
+            .filter({ hasText: "Decision recorded." }),
+        ).toBeVisible();
+      } finally {
+        await moderation.close();
+      }
+      await readerPage.goto(base + previousPath);
+      await expect(
+        readerPage.getByText(firstComment, { exact: true }),
+      ).toBeVisible();
+      await scan(readerPage);
+      expect(
+        await readerPage.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(390);
+      await readerPage.goto(base + "/my-library/saved");
+      await expect(
+        readerPage.getByRole("link", { name: "Reconciled draft " + suffix }),
+      ).toBeVisible();
+      await readerPage
+        .getByRole("button", { name: "Remove", exact: true })
+        .click();
+      await expect(readerPage.getByText("Nothing here yet")).toBeVisible();
+    } finally {
+      await readerContext.close();
+    }
     const guest = await context.browser()!.newContext({
       javaScriptEnabled: false,
       viewport: { width: 390, height: 844 },
@@ -756,6 +864,12 @@ test("creates and edits private drafts, manages taxonomy, duplicates content, an
       ),
       db.collection("activityLogs").deleteMany({ actorId: owner }),
       db.collection("users").deleteOne({ _id: owner }),
+      db.collection("users").deleteOne({ _id: readerId }),
+      db.collection("sessions").deleteMany({ userId: readerId }),
+      db.collection("bookmarks").deleteMany({ userId: readerId }),
+      db.collection("reactions").deleteMany({ userId: readerId }),
+      db.collection("comments").deleteMany({ authorId: readerId }),
+      db.collection("notifications").deleteMany({ recipientId: readerId }),
     ]);
     await client.close();
   }

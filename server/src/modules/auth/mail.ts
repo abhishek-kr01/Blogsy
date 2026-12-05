@@ -9,6 +9,7 @@ import { createAuthService } from "./service.ts";
 import type { MailJob } from "./store.ts";
 import { cleanupMedia } from "../media/jobs.ts";
 import { detachReaderMedia } from "../media/store.ts";
+import { detachCommunity } from "../community/store.ts";
 import type { MediaRuntime } from "../media/service.ts";
 
 type Message = {
@@ -368,15 +369,32 @@ export async function processAuthMail(
         async (session) => {
           const held = await jobs.updateOne(
             { ...fence, $expr: { $gt: ["$leaseUntil", "$$NOW"] } },
-            {
-              $set: { ...terminal, state: "SUCCEEDED" },
-              $unset: { ...purge, deletionUserId: "", deletionGuardIds: "" },
-            },
+            { $currentDate: { updatedAt: true } },
             { session },
           );
           if (!held.matchedCount) return;
           const user = await users.findOne(
             { _id: userId, role: "READER", status: "DELETING" },
+            { session },
+          );
+          if (user && (await detachCommunity(db, session, userId))) {
+            await jobs.updateOne(
+              fence,
+              {
+                $set: { state: "READY", runAt: new Date() },
+                $inc: { attempts: -1 },
+                $unset: { claimToken: "", leaseUntil: "" },
+              },
+              { session },
+            );
+            return;
+          }
+          await jobs.updateOne(
+            fence,
+            {
+              $set: { ...terminal, state: "SUCCEEDED" },
+              $unset: { ...purge, deletionUserId: "", deletionGuardIds: "" },
+            },
             { session },
           );
           if (!user) return;

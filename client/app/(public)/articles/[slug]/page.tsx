@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { notFound, permanentRedirect } from "next/navigation";
 import { PublicReading } from "@/components/editorial/public-publication";
-import { article, origin } from "@/lib/publication";
+import { article, getPublic, origin } from "@/lib/publication";
+import type { DiscussionPage } from "@blogsy/shared";
+import { ArticleCommunity } from "@/components/editorial/article-community";
 
 const urlFor = (slug: string) => origin() + "/articles/" + slug;
 function canonicalImage(path?: string) {
@@ -60,6 +62,14 @@ export default async function ArticlePage({
   if (!result?.article) notFound();
   const story = result.article;
   const url = urlFor(story.slug);
+  const { comment } = await searchParams;
+  const focus =
+    typeof comment === "string" && /^[a-f0-9]{24}$/i.test(comment)
+      ? comment
+      : "";
+  const discussion = await getPublic<DiscussionPage>(
+    "/articles/" + story.id + "/comments" + (focus ? "?focus=" + focus : ""),
+  ).catch(() => null);
   const schema = {
     "@context": "https://schema.org",
     "@type": "Article",
@@ -81,7 +91,18 @@ export default async function ArticlePage({
         type="application/ld+json"
         dangerouslySetInnerHTML={{ __html: json }}
       />
-      <PublicReading article={story} url={url} />
+      <PublicReading
+        article={story}
+        url={url}
+        community={
+          <ArticleCommunity
+            key={story.id + focus}
+            id={story.id}
+            slug={story.slug}
+            initial={discussion}
+          />
+        }
+      />
     </>
   );
 }

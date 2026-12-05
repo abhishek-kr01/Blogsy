@@ -1,5 +1,17 @@
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { libraryDestinations } from "@/components/shell/library-destinations";
+import { LibraryShell } from "@/components/shell/library-shell";
+import {
+  ReaderLibrary,
+  ReaderNotifications,
+} from "@/components/experience/reader-library";
+import { EmptyState } from "@/components/ui/feedback";
+import { currentReader } from "@/lib/current-reader";
+
+export const metadata = {
+  title: "My Library",
+  robots: { index: false, follow: false },
+};
 
 export default async function LibrarySection({
   params,
@@ -32,5 +44,30 @@ export default async function LibrarySection({
       </section>
     );
   }
-  notFound();
+  const { section } = await params;
+  const destination = libraryDestinations.find(
+    (item) => item.section === section,
+  );
+  if (!destination) notFound();
+  const account = await currentReader();
+  if (!account)
+    redirect(
+      "/sign-in?returnTo=" + encodeURIComponent("/my-library/" + section),
+    );
+  return (
+    <LibraryShell account={account}>
+      {section === "notifications" ? (
+        <ReaderNotifications />
+      ) : section === "saved" ||
+        section === "liked" ||
+        section === "history" ||
+        section === "discussions" ? (
+        <ReaderLibrary section={section} label={destination.label} />
+      ) : (
+        <EmptyState title="Suggestions are coming later">
+          Submitting and tracking suggestions is currently unavailable.
+        </EmptyState>
+      )}
+    </LibraryShell>
+  );
 }

@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { LibraryShell } from "@/components/shell/library-shell";
-import { EmptyState } from "@/components/ui/feedback";
+import Link from "next/link";
 import { currentReader } from "@/lib/current-reader";
 
 export const metadata: Metadata = {
@@ -26,10 +26,24 @@ export default async function MyLibrary({
   if (!account) redirect("/sign-in?returnTo=%2Fmy-library");
   return (
     <LibraryShell account={account}>
-      <EmptyState title="Your library is empty">
-        Saved articles and other reader activity will appear here when those
-        features are available.
-      </EmptyState>
+      <section className="grid gap-3 rounded-lg border border-border bg-card p-5">
+        <h2 className="ds-editorial-heading">Your reading space</h2>
+        <p className="ds-support">
+          Return to something you saved or continue an article from your private
+          reading history.
+        </p>
+        <div className="flex flex-wrap gap-4">
+          <Link className="ds-label underline" href="/my-library/saved">
+            Saved articles
+          </Link>
+          <Link className="ds-label underline" href="/my-library/history">
+            Continue reading
+          </Link>
+          <Link className="ds-label underline" href="/articles">
+            Browse articles
+          </Link>
+        </div>
+      </section>
     </LibraryShell>
   );
 }

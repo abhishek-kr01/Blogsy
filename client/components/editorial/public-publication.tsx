@@ -223,9 +223,11 @@ export function PublicDiscovery({
 export function PublicReading({
   article,
   url,
+  community,
 }: {
   article: PublicArticle;
   url: string;
+  community: import("react").ReactNode;
 }) {
   return (
     <div className="mx-auto grid max-w-[var(--article-width)] gap-8">
@@ -307,6 +309,7 @@ export function PublicReading({
           </nav>
         )}
       </article>
+      {community}
       {(article.previous || article.next) && (
         <nav
           aria-label="Series articles"

@@ -364,6 +364,7 @@ export function publicEditorial(db: mongo.Db) {
   }
 
   return {
+    livePipeline: live,
     list,
     resolve,
     related,

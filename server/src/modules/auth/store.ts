@@ -20,6 +20,7 @@ export type User = {
     lastAcceptedStep?: number;
   };
   commentRestricted: boolean;
+  commentTrusted?: boolean;
   historyEnabled: boolean;
   historyGeneration: number;
   notificationPreferences: { replies: boolean };
@@ -127,7 +128,9 @@ export function authCollections(db: mongo.Db) {
     }>("mfaRecoveryCodes"),
     activity: db.collection<{
       actorId: mongo.ObjectId;
-      entityType: "USER" | "ARTICLE" | "TAXONOMY";
+      entityType:
+        "USER" | "ARTICLE" | "TAXONOMY" | "COMMENT" | "READER" | "REPORT";
+      reasonCode?: string;
       entityId: mongo.ObjectId;
       action: string;
       safeMetadata: Record<string, string>;

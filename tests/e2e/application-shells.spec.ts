@@ -293,7 +293,6 @@ test("keeps workspace, editor, and challenge specimens out of production", async
   request,
 }) => {
   const protectedRoutes = [
-    "/my-library/saved",
     "/studio",
     "/studio/articles",
     "/studio/articles/new",
@@ -304,6 +303,21 @@ test("keeps workspace, editor, and challenge specimens out of production", async
   const library = await request.get("/my-library", { maxRedirects: 0 });
   expect(library.status()).toBe(307);
   expect(library.headers()["location"]).toBe("/sign-in?returnTo=%2Fmy-library");
+  for (const section of [
+    "saved",
+    "liked",
+    "history",
+    "discussions",
+    "notifications",
+  ]) {
+    const path = "/my-library/" + section;
+    const response = await request.get(path, { maxRedirects: 0 });
+    expect(response.status(), path).toBe(307);
+    expect(response.headers()["location"], path).toBe(
+      "/sign-in?returnTo=" + encodeURIComponent(path),
+    );
+    expect(response.headers()["cache-control"], path).toContain("no-store");
+  }
   for (const path of protectedRoutes) {
     const response = await request.get(path);
     expect(response.status(), path).toBe(404);

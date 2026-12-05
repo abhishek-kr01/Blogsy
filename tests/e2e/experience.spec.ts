@@ -20,7 +20,6 @@ test("serves the fresh publication and keeps M1C specimens out of production", a
     "/articles/small-review-checklists",
     "/design-system/experience",
     "/studio/mfa",
-    "/my-library/saved",
     "/studio/articles/layout-example/preview",
   ]) {
     expect((await request.get(path)).status(), path).toBe(404);

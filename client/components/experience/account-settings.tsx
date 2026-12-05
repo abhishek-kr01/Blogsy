@@ -266,8 +266,7 @@ export function AccountSettings({
           </Field>
         </SettingsForm>
         <p className="ds-support">
-          Reading history and notification and newsletter preferences are
-          unavailable here.
+          Newsletter preferences will be available when subscriptions launch.
         </p>
       </Panel>
 

@@ -27,6 +27,10 @@ import {
   migrateMedia,
 } from "../../src/modules/media/store.ts";
 import { testStorage } from "../../src/modules/media/test-storage.ts";
+import {
+  migrateCommunity,
+  communityCollections,
+} from "../../src/modules/community/store.ts";
 
 const name = "blogsy_v2_test_media_" + randomBytes(5).toString("hex");
 const origin = "https://blogsy.example.test";
@@ -102,6 +106,7 @@ beforeAll(async () => {
   await migrateEditorial(db);
   await migrateMedia(db);
   await migrateMedia(db);
+  await migrateCommunity(db);
   await provisionOwner(db, client, settings, { email, password });
   const owner = administrator(db, client, settings);
   const challenge = (await owner.password(email, password))!;
@@ -900,6 +905,452 @@ it("protects referenced taxonomy and releases only unused private slug reservati
   ).toBe(409);
   expect((await publicGet("/articles/retained-private-slug")).status).toBe(404);
 }, 15_000);
+
+async function communityArticle(slug: string) {
+  const category = (
+    await json("post", "/admin/categories", {
+      name: slug,
+      slug,
+      description: "",
+      active: true,
+    })
+  ).body.data;
+  const row = await publicationDraft(slug, { categoryId: category.id });
+  expect((await publish(row)).status).toBe(200);
+  return row;
+}
+
+it("isolates saved and liked articles, serializes duplicate writes, and fences stale private history", async () => {
+  const row = await communityArticle("community-reading");
+  const id = row.id;
+  const state = "/me/article-state/" + id;
+  const guest = await get(state, "");
+  expect(guest.status).toBe(401);
+  const initial = await get(state, readerCookie);
+  expect(initial.headers["cache-control"]).toContain("no-store");
+  expect(initial.body.data).toMatchObject({
+    saved: false,
+    liked: false,
+    likes: 0,
+    historyEnabled: false,
+  });
+  const paths = ["/me/bookmarks/" + id, "/articles/" + id + "/like"];
+  for (const path of paths) {
+    const forbidden = await request(app)
+      .put("/api/v1" + path)
+      .set({ Cookie: readerCookie, Origin: origin })
+      .send({});
+    expect(forbidden.status).toBe(403);
+    const results = await Promise.all(
+      Array.from({ length: 4 }, () => json("put", path, {}, readerCookie)),
+    );
+    expect(results.map((r) => r.status)).toEqual([200, 200, 200, 200]);
+  }
+  expect((await get(state, readerCookie)).body.data).toMatchObject({
+    saved: true,
+    liked: true,
+    likes: 1,
+  });
+  expect((await get(state, secondReader)).body.data).toMatchObject({
+    saved: false,
+    liked: false,
+    likes: 1,
+  });
+  expect(
+    (await get("/me/library/saved", readerCookie)).body.data.items,
+  ).toEqual([
+    expect.objectContaining({
+      id,
+      article: expect.objectContaining({ slug: "community-reading" }),
+    }),
+  ]);
+  expect(
+    (await get("/me/library/liked", secondReader)).body.data.items,
+  ).toEqual([]);
+  const history = "/me/history/" + id;
+  const list = "/me/library/history";
+  expect((await get(list, adminCookie)).status).toBe(401);
+  expect(
+    (await json("put", history, { generation: 0 }, readerCookie)).status,
+  ).toBe(204);
+  expect((await get(list, readerCookie)).body.data.items).toEqual([]);
+  const enabled = (
+    await json(
+      "patch",
+      "/me/preferences",
+      { historyEnabled: true },
+      readerCookie,
+    )
+  ).body.data;
+  expect(
+    (
+      await json(
+        "put",
+        history,
+        { generation: enabled.historyGeneration, progress: 40 },
+        readerCookie,
+      )
+    ).status,
+  ).toBe(204);
+  const results = await Promise.all([
+    json("delete", "/me/history", {}, readerCookie),
+    json(
+      "put",
+      history,
+      { generation: enabled.historyGeneration, progress: 70 },
+      readerCookie,
+    ),
+  ]);
+  expect(results.map((r) => r.status)).toEqual([204, 204]);
+  expect((await get(list, readerCookie)).body.data.items).toEqual([]);
+  const fresh = (await get("/me/preferences", readerCookie)).body.data;
+  expect(fresh.historyGeneration).toBeGreaterThan(enabled.historyGeneration);
+  expect(
+    (
+      await json(
+        "put",
+        history,
+        { generation: fresh.historyGeneration, progress: 30 },
+        readerCookie,
+      )
+    ).status,
+  ).toBe(204);
+  const disabled = await json(
+    "patch",
+    "/me/preferences",
+    { historyEnabled: false },
+    readerCookie,
+  );
+  expect(disabled.status).toBe(200);
+  expect(
+    (
+      await json(
+        "put",
+        history,
+        { generation: fresh.historyGeneration, progress: 90 },
+        readerCookie,
+      )
+    ).status,
+  ).toBe(204);
+  expect((await get(list, readerCookie)).body.data.items).toEqual([
+    expect.objectContaining({ id, progress: 30 }),
+  ]);
+  expect((await get(list, secondReader)).body.data.items).toEqual([]);
+  const it = (await get("/admin/articles/" + id)).body.data;
+  expect(
+    (
+      await json("post", "/admin/articles/" + id + "/unpublish", {
+        expectedDraftVersion: it.draftVersion,
+        expectedGeneration: it.generation,
+        confirm: true,
+      })
+    ).status,
+  ).toBe(200);
+  expect((await get(state, readerCookie)).status).toBe(404);
+  const withdrawn = "/articles/" + id + "/comments";
+  expect((await get(withdrawn, "")).status).toBe(404);
+  expect(
+    (
+      await json(
+        "post",
+        withdrawn,
+        { text: "Withdrawal blocks new comments" },
+        readerCookie,
+      )
+    ).status,
+  ).toBe(404);
+  expect(
+    (await get("/me/library/saved", readerCookie)).body.data.items,
+  ).toEqual([]);
+  expect((await json("delete", paths[0]!, {}, readerCookie)).status).toBe(204);
+});
+
+it("moderates concurrent first posts, isolates pending edits, and preserves visible replies when a root is removed", async () => {
+  const row = await communityArticle("community-discussion");
+  const list = "/articles/" + row.id + "/comments";
+  expect((await get("/admin/comments", readerCookie)).status).toBe(401);
+  expect((await get("/admin/comments", partial)).status).toBe(401);
+  const submissions = await Promise.all(
+    ["First review text", "Second private review"].map((text) =>
+      json("post", list, { text }, readerCookie),
+    ),
+  );
+  expect(submissions.map((r) => [r.status, r.body.data.status])).toEqual([
+    [201, "PENDING"],
+    [201, "PENDING"],
+  ]);
+  const [first, second] = submissions.map((r) => r.body.data);
+  expect((await get(list, "")).body.data.items).toEqual([]);
+  expect(
+    (
+      await json(
+        "post",
+        list,
+        { text: "Guess", replyToId: first.id },
+        secondReader,
+      )
+    ).status,
+  ).toBe(404);
+  const moderate = (id: string, action: string, version: number) =>
+    json("post", "/admin/comments/" + id + "/" + action, {
+      expectedVersion: version,
+      reason: "Review decision",
+    });
+  expect((await moderate(first.id, "approve", 1)).status).toBe(204);
+  const publicComments = (await get(list, "")).body.data.items;
+  expect(publicComments).toHaveLength(1);
+  expect(publicComments[0]).toMatchObject({
+    text: "First review text",
+    status: "APPROVED",
+  });
+  expect(JSON.stringify(publicComments)).not.toContain(second.id);
+  const direct = await json(
+    "post",
+    list,
+    { text: "Trusted after approval" },
+    readerCookie,
+  );
+  expect(direct.body.data.status).toBe("APPROVED");
+  expect(
+    (
+      await json(
+        "patch",
+        "/comments/" + first.id,
+        { text: "Wrong reader", expectedVersion: 2 },
+        secondReader,
+      )
+    ).status,
+  ).toBe(404);
+  expect(
+    (
+      await json(
+        "patch",
+        "/comments/" + first.id,
+        { text: "Private edited text", expectedVersion: 2 },
+        readerCookie,
+      )
+    ).body.data.pending,
+  ).toBe(true);
+  expect(JSON.stringify((await get(list, "")).body.data)).not.toContain(
+    "Private edited text",
+  );
+  expect((await moderate(first.id, "approve", 2)).status).toBe(409);
+  expect((await moderate(first.id, "reject", 3)).status).toBe(204);
+  expect((await moderate(first.id, "pin", 4)).status).toBe(204);
+  expect(
+    (
+      await json("post", list, {
+        text: "Visible reply with notifications disabled",
+        replyToId: direct.body.data.id,
+      })
+    ).status,
+  ).toBe(201);
+  expect(
+    (await get("/me/notifications", readerCookie)).body.data.items.map(
+      (item: { message: string }) => item.message,
+    ),
+  ).toEqual(["Your comment was approved."]);
+  expect(
+    (await json("patch", "/me/preferences", { replies: true }, readerCookie))
+      .status,
+  ).toBe(200);
+  const reply = await json("post", list, {
+    text: "Visible author reply",
+    replyToId: first.id,
+  });
+  expect(reply.body.data.status).toBe("APPROVED");
+  const inbox = await get("/me/notifications", readerCookie);
+  expect(inbox.headers["cache-control"]).toContain("no-store");
+  const focused = await get(list + "?focus=" + reply.body.data.id, "");
+  expect(focused.body.data).toMatchObject({
+    focused: true,
+    focusedReply: { text: "Visible author reply" },
+    items: [expect.objectContaining({ id: first.id })],
+  });
+  expect(
+    inbox.body.data.items.map((item: { message: string }) => item.message),
+  ).toEqual(
+    expect.arrayContaining([
+      "Your comment was approved.",
+      "Someone replied to your comment.",
+    ]),
+  );
+  expect(
+    (await get("/me/notifications", secondReader)).body.data.items,
+  ).toEqual([]);
+  expect(
+    (
+      await json(
+        "patch",
+        "/me/notifications/" + inbox.body.data.items[0].id,
+        { read: true },
+        secondReader,
+      )
+    ).status,
+  ).toBe(404);
+  const report = "/comments/" + first.id + "/reports";
+  const reports = await Promise.all([
+    json("post", report, { reasonCode: "SPAM" }, secondReader),
+    json("post", report, { reasonCode: "ABUSE" }, secondReader),
+  ]);
+  expect(reports.map((r) => r.status).sort()).toEqual([200, 201]);
+  const queue = (await get("/admin/reports")).body.data;
+  expect(queue).toHaveLength(1);
+  expect(queue[0]).not.toHaveProperty("reporterId");
+  expect(
+    (
+      await json("patch", "/admin/reports/" + queue[0].id, {
+        status: "RESOLVED",
+        resolution: "Reviewed",
+      })
+    ).status,
+  ).toBe(204);
+  const reader = await authCollections(db).users.findOne({
+    email: "reader@example.test",
+  });
+  expect(
+    (
+      await json("post", "/admin/readers/" + reader!._id + "/revoke-trust", {
+        reason: "Review decision",
+      })
+    ).status,
+  ).toBe(204);
+  expect(
+    (
+      await json(
+        "patch",
+        "/comments/" + direct.body.data.id,
+        { text: "Material edit after trust revocation", expectedVersion: 1 },
+        readerCookie,
+      )
+    ).body.data.pending,
+  ).toBe(true);
+  expect((await moderate(direct.body.data.id, "approve", 2)).status).toBe(204);
+  expect(
+    (await json("post", list, { text: "Trust remains revoked" }, readerCookie))
+      .body.data.status,
+  ).toBe("PENDING");
+  expect(
+    (
+      await json(
+        "post",
+        "/admin/readers/" + reader!._id + "/restrict-comments",
+        { reason: "Review decision" },
+      )
+    ).status,
+  ).toBe(204);
+  expect(
+    (await json("post", list, { text: "Restricted" }, readerCookie)).status,
+  ).toBe(403);
+  expect(
+    (await json("delete", "/comments/" + first.id, {}, readerCookie)).status,
+  ).toBe(204);
+  const placeholder = (await get(list, "")).body.data.items.find(
+    (item: { id: string }) => item.id === first.id,
+  );
+  expect(placeholder).toMatchObject({
+    text: "",
+    name: "",
+    pinned: false,
+    replies: 1,
+    status: "DELETED",
+  });
+  expect(
+    (await get("/comments/" + first.id + "/replies", "")).body.data[0],
+  ).toMatchObject({ text: "Visible author reply", author: true });
+  expect(
+    (await get("/me/notifications", readerCookie)).body.data.items,
+  ).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        message: "This discussion update is unavailable.",
+      }),
+    ]),
+  );
+});
+it("resumes bounded community account cleanup and anonymizes approved discussion text", async () => {
+  const cookie = await newReader("CommunityDelete");
+  const user = (await authCollections(db).users.findOne({
+    email: "communitydelete@example.test",
+  }))!;
+  const row = await communityArticle("community-cleanup");
+  const path = "/articles/" + row.id + "/comments";
+  const pending = (
+    await json("post", path, { text: "Public writing to retain" }, cookie)
+  ).body.data;
+  expect(
+    (
+      await json("post", "/admin/comments/" + pending.id + "/approve", {
+        expectedVersion: 1,
+        reason: "Verified comment",
+      })
+    ).status,
+  ).toBe(204);
+  expect(
+    (
+      await json(
+        "patch",
+        "/comments/" + pending.id,
+        { text: "Private text to erase", expectedVersion: 2 },
+        cookie,
+      )
+    ).status,
+  ).toBe(200);
+  const reminders = communityCollections(db);
+  await reminders.bookmarks.insertMany(
+    Array.from({ length: 101 }, () => ({
+      userId: user._id,
+      articleId: new mongo.ObjectId(),
+      createdAt: new Date(),
+    })),
+  );
+  expect((await get("/me/notifications", cookie)).body.data.items).toHaveLength(
+    1,
+  );
+  const proof = (
+    await json("post", "/me/reauth", { operation: "delete", password }, cookie)
+  ).body.data.proof;
+  expect(
+    (await json("delete", "/me", { confirmation: "DELETE", proof }, cookie))
+      .status,
+  ).toBe(202);
+  expect((await get("/me/library/saved", cookie)).status).toBe(401);
+  let firstBatch = false;
+  for (let index = 0; index < 15; index++) {
+    await worker();
+    const count = await reminders.bookmarks.countDocuments({
+      userId: user._id,
+    });
+    if (count === 1) {
+      firstBatch = true;
+      expect(
+        await authCollections(db).users.findOne({ _id: user._id }),
+      ).toMatchObject({ status: "DELETING" });
+    }
+    if (count === 0) break;
+  }
+  expect(firstBatch).toBe(true);
+  expect(await reminders.bookmarks.countDocuments({ userId: user._id })).toBe(
+    0,
+  );
+  expect(
+    await reminders.notifications.countDocuments({ recipientId: user._id }),
+  ).toBe(0);
+  expect(await authCollections(db).users.findOne({ _id: user._id })).toBeNull();
+  const approved = await reminders.comments.findOne({
+    _id: new mongo.ObjectId(pending.id),
+  });
+  expect(approved).toMatchObject({
+    visibleText: "Public writing to retain",
+    status: "APPROVED",
+  });
+  expect(approved).not.toHaveProperty("authorId");
+  expect(approved).not.toHaveProperty("pendingText");
+  expect((await get(path, "")).body.data.items[0]).toMatchObject({
+    name: "Deleted reader",
+    text: "Public writing to retain",
+  });
+});
 
 it("fails closed for unavailable assets, missing preview references and revoked owners", async () => {
   const asset = (await upload(adminCookie)).body.data;

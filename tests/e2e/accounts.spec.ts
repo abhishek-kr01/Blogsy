@@ -107,7 +107,25 @@ test("completes verification, reader sign-in and sign-out, and password recovery
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(/\/my-library$/);
-  await expect(page.getByText("Your library is empty")).toBeVisible();
+  await expect(
+    page.getByRole("heading", { name: "Your reading space" }),
+  ).toBeVisible();
+  await page
+    .getByRole("navigation", { name: "My Library" })
+    .getByRole("link", { name: "Reading history" })
+    .click();
+  const history = page.getByRole("switch", { name: "Record reading history" });
+  await expect(history).not.toBeChecked();
+  await history.focus();
+  await history.press("Space");
+  await expect(history).toBeChecked();
+  await expect(
+    page.getByRole("status").filter({ hasText: "Preference saved." }),
+  ).toBeVisible();
+  page.once("dialog", (dialog) => dialog.accept());
+  await history.focus();
+  await history.press("Space");
+  await expect(history).not.toBeChecked();
   await page
     .getByRole("navigation", { name: "My Library" })
     .getByRole("link", { name: "Account settings" })

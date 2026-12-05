@@ -39,19 +39,16 @@ export function LibraryShell({
           aria-label="My Library"
           className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,8.5rem),1fr))] gap-1 border-b border-border pb-3 sm:flex sm:flex-wrap"
         >
-          {libraryDestinations
-            .filter(
-              ({ section }) => !account || !section || section === "settings",
-            )
-            .map(({ section, label }) => (
-              <ShellLink
-                key={section}
-                href={section ? `/my-library/${section}` : "/my-library"}
-                className="min-w-0 [overflow-wrap:anywhere]"
-              >
-                {label}
-              </ShellLink>
-            ))}
+          {libraryDestinations.map(({ section, label }) => (
+            <ShellLink
+              key={section}
+              href={section ? `/my-library/${section}` : "/my-library"}
+              prefetch={account ? false : undefined}
+              className="min-w-0 [overflow-wrap:anywhere]"
+            >
+              {label}
+            </ShellLink>
+          ))}
         </nav>
         {children}
       </main>

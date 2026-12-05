@@ -81,3 +81,7 @@ Release readiness still requires live Atlas, Google sign-in and recent proof, Re
 **M3 is complete on `dev`.** M3A, M3B and M3C meet the milestone criteria for private editorial work, taxonomy and series, authenticated media and draft preview, secure owner publishing, guest reading and SEO. Review and tests covered publication, live updates, withdrawal, and the protection of drafts and unpublished media.
 
 Release verification still requires live isolated R2, Render memory and egress sizing, bandwidth and staging latency measurements, actual Safari and mobile-device testing, and manual assistive-technology checks. Existing provider and recovery requirements remain open.
+
+## M4 reader community
+
+M4 implementation is ready for review on `dev`. All 141 local tests passed, along with the production build. The [implementation record](technical/M4_IMPLEMENTATION.md) describes the reader library, private history, discussions, moderation, reports, notification integration and deletion cleanup. Hosted Foundation CI is pending implementation approval.

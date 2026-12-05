@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 import { AccountSettings } from "@/components/experience/account-settings";
 import { LibraryShell } from "@/components/shell/library-shell";
 import { currentReader } from "@/lib/current-reader";
+import { CommunityPreferencesPanel } from "@/components/experience/reader-library";
 
 export const metadata = {
   title: "Account settings",
@@ -44,6 +45,7 @@ export default async function Settings({
             : undefined
         }
       />
+      <CommunityPreferencesPanel />
     </LibraryShell>
   );
 }
