@@ -6,6 +6,7 @@ import type { Current } from "../auth/service.ts";
 import type { User } from "../auth/store.ts";
 import { objectId } from "../editorial/schema.ts";
 import { discussions } from "./discussions.ts";
+import { feedback } from "../communication/feedback.ts";
 import {
   library,
   preferences,
@@ -13,7 +14,7 @@ import {
 } from "./library.ts";
 
 type Gate = "reader" | "member" | "owner";
-type Routes = {
+export type Routes = {
   get: (
     path: string,
     gate: Gate | "public",
@@ -68,7 +69,11 @@ export function registerCommunity({ get, write, id: readId, query }: Routes) {
     const section = communitySection.safeParse(request.params.section);
     if (!section.success) throw communityMissing();
     const page = query(communityPage, request);
-    if (section.data === "suggestions") return { items: [], available: false };
+    if (section.data === "suggestions")
+      return {
+        ...(await feedback(db).list(page, { userId: actor!.user._id })),
+        available: true,
+      };
     return {
       items: await library(db).list(actor!.user._id, section.data, page),
       available: true,
@@ -154,6 +159,9 @@ export function registerCommunity({ get, write, id: readId, query }: Routes) {
       .object({
         historyEnabled: z.boolean().optional(),
         replies: z.boolean().optional(),
+        publication: z.boolean().optional(),
+        replyEmail: z.boolean().optional(),
+        feedbackEmail: z.boolean().optional(),
       })
       .strict()
       .refine((value) => Object.keys(value).length > 0),
@@ -251,7 +259,12 @@ export function registerCommunity({ get, write, id: readId, query }: Routes) {
       }),
       request,
     );
-    return discussions(db).inbox(actor!.user._id, q, q.unread === "true");
+    return discussions(db).inbox(
+      actor!.user._id,
+      q,
+      q.unread === "true",
+      actor!.user.role === "ADMIN",
+    );
   });
   write(
     "patch",
@@ -340,10 +353,15 @@ export function registerCommunity({ get, write, id: readId, query }: Routes) {
     const q = query(
       communityPage.extend({
         status: z.enum(["OPEN", "RESOLVED", "DISMISSED"]).default("OPEN"),
+        id: objectId.optional(),
       }),
       request,
     );
-    return discussions(db).reportQueue(q, q.status);
+    return discussions(db).reportQueue(
+      q,
+      q.status,
+      q.id ? new mongo.ObjectId(q.id) : undefined,
+    );
   });
   write(
     "patch",

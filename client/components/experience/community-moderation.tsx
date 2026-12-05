@@ -121,19 +121,6 @@ export function CommunityModeration({
         <h1 id="moderation-title" className="ds-editorial-heading">
           {labels[section]}
         </h1>
-        <nav aria-label="Community moderation" className="flex flex-wrap gap-4">
-          {(Object.keys(labels) as Section[]).map((value) => (
-            <Link
-              key={value}
-              className="ds-label underline"
-              prefetch={false}
-              aria-current={section === value ? "page" : undefined}
-              href={"/studio/community/" + value}
-            >
-              {labels[value]}
-            </Link>
-          ))}
-        </nav>
       </div>
       {comment ? (
         <Link

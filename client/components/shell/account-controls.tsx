@@ -1,5 +1,6 @@
 import { Bell, UserRound } from "lucide-react";
 import { StudioSignOut } from "@/components/admin/sign-out";
+import { ReaderNotifications } from "@/components/experience/reader-library";
 import { Popover } from "@/components/ui/overlays";
 import { ShellLink } from "./navigation";
 
@@ -17,6 +18,16 @@ export function AccountControls({
           <ShellLink href="/my-library/notifications">
             View notifications
           </ShellLink>
+        </Popover>
+      )}
+      {studio && owner && (
+        <Popover
+          label="Studio notifications"
+          icon={<Bell aria-hidden="true" />}
+        >
+          <div className="w-80 max-w-[calc(100vw-3rem)]">
+            <ReaderNotifications studio />
+          </div>
         </Popover>
       )}
       <Popover

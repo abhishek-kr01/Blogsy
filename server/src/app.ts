@@ -64,6 +64,8 @@ export function createApp({
       "/verify-email",
       "/reset-password",
       "/verify-email-change",
+      "/newsletter/confirm",
+      "/newsletter/unsubscribe",
       "/auth/link-account",
       "/studio/sign-in",
       "/studio/mfa",

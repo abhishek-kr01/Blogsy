@@ -162,6 +162,27 @@ test("isolates password-only state, enrolls MFA, verifies both sign-in factors a
     await expect(
       page.getByRole("heading", { name: "Studio overview" }),
     ).toBeVisible();
+    await page.goto(base + "/studio/newsletter/campaigns");
+    await page.getByRole("button", { name: "New campaign draft" }).click();
+    await page.getByLabel("Subject").fill("Private preview");
+    await page
+      .getByLabel("Message", { exact: true })
+      .fill("This content is a private draft.");
+    await page.getByRole("button", { name: "Save campaign draft" }).click();
+    await expect(
+      page.getByRole("status").filter({ hasText: "Campaign draft saved." }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Private preview" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Review dispatch" }).click();
+    await expect(
+      page.getByRole("dialog", { name: "Dispatch this newsletter?" }),
+    ).toBeVisible();
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(
+      page.getByRole("button", { name: "Review dispatch" }),
+    ).toBeFocused();
   } finally {
     const db = client.db("blogsy_v2_test");
     await Promise.all([
@@ -169,6 +190,7 @@ test("isolates password-only state, enrolls MFA, verifies both sign-in factors a
         db.collection(collection).deleteMany({ userId: id }),
       ),
       db.collection("activityLogs").deleteMany({ actorId: id }),
+      db.collection("newsletterCampaigns").deleteMany({ createdBy: id }),
       db.collection("users").deleteOne({ _id: id }),
     ]);
     await client.close();

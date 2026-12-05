@@ -37,7 +37,9 @@ export function CommunityPreferencesPanel({
       active = false;
     };
   }, []);
-  async function save(input: { historyEnabled?: boolean; replies?: boolean }) {
+  async function save(
+    input: Partial<Omit<CommunityPreferences, "historyGeneration">>,
+  ) {
     setError("");
     setNotice("");
     setBusy(true);
@@ -93,6 +95,27 @@ export function CommunityPreferencesPanel({
               In-app reply notifications
             </Choice>
           )}
+          {!historyOnly &&
+            (
+              [
+                ["publication", "In-app publication updates"],
+                [
+                  "replyEmail",
+                  "Email me about replies when in-app reply notifications are on",
+                ],
+                ["feedbackEmail", "Email me when my suggestions are updated"],
+              ] as const
+            ).map(([key, label]) => (
+              <Choice
+                key={key}
+                type="switch"
+                checked={!!value[key]}
+                disabled={busy}
+                onChange={(event) => void save({ [key]: event.target.checked })}
+              >
+                {label}
+              </Choice>
+            ))}
         </>
       ) : (
         !error && (
@@ -358,7 +381,7 @@ export function ReaderLibrary({
   );
 }
 
-export function ReaderNotifications() {
+export function ReaderNotifications({ studio = false }: { studio?: boolean }) {
   const [data, setData] = useState<{
     items: CommunityNotification[];
     unread: number;
@@ -450,7 +473,9 @@ export function ReaderNotifications() {
           </div>
           {!data.items.length && (
             <EmptyState title="No notifications here">
-              Discussion updates will appear when available.
+              {studio
+                ? "Moderation, feedback, and delivery updates will appear here."
+                : "Discussion, suggestion, and publication updates will appear here."}
             </EmptyState>
           )}
           <ul className="grid gap-2">

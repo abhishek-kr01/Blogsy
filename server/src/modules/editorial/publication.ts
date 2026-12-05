@@ -5,6 +5,7 @@ import { AccountError } from "../auth/account.ts";
 import { guardAdminSession } from "../auth/admin.ts";
 import type { Current } from "../auth/service.ts";
 import { authCollections } from "../auth/store.ts";
+import { queueCommunication } from "../communication/store.ts";
 import { mediaCollections, mediaReferences } from "../media/store.ts";
 import { providerSignal, type MediaRuntime } from "../media/service.ts";
 import { renderDocument } from "./document.ts";
@@ -454,6 +455,14 @@ export function publication(
             { articleId: id, requestKey: input.requestKey, payload, result },
             { session },
           );
+          if (!current.liveSummary?.publishedAt && !current.liveRevisionId)
+            await queueCommunication(
+              db,
+              "PUBLICATION",
+              "publication-notice:" + id,
+              id,
+              session,
+            );
           return result;
         });
       } catch (error) {

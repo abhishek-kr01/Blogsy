@@ -21,6 +21,10 @@ const schema = z.object({
   AUTH_MAIL_TRANSPORT: z.enum(["sink", "local", "resend"]).default("sink"),
   AUTH_MAIL_FROM: z.email().optional(),
   AUTH_RESEND_API_KEY: z.string().min(1).optional(),
+  AUTH_RESEND_WEBHOOK_SECRET: z
+    .string()
+    .regex(/^whsec_[A-Za-z0-9+/]+={0,2}$/)
+    .optional(),
   AUTH_MAIL_ALLOWLIST: z.string().optional(),
   GOOGLE_CLIENT_ID: z.string().trim().min(1).max(256).optional(),
   GOOGLE_CLIENT_SECRET: z.string().min(1).max(512).optional(),
@@ -104,6 +108,7 @@ export function loadAuthSettings(
     transport: env.AUTH_MAIL_TRANSPORT,
     from: env.AUTH_MAIL_FROM,
     resendKey: env.AUTH_RESEND_API_KEY,
+    resendWebhookSecret: env.AUTH_RESEND_WEBHOOK_SECRET,
     allowlist,
     google:
       env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET

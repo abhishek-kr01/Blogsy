@@ -1,6 +1,18 @@
 import type { mongo } from "mongoose";
 
 type Id = mongo.ObjectId;
+export type NotificationType =
+  | "REPLY"
+  | "APPROVAL"
+  | "FEEDBACK_NEW"
+  | "CONTACT_NEW"
+  | "FEEDBACK_RESPONSE"
+  | "FEEDBACK_STATUS"
+  | "PUBLICATION"
+  | "PUBLICATION_FAILURE"
+  | "MODERATION_PENDING"
+  | "REPORT_NEW"
+  | "CAMPAIGN_FAILURE";
 export type Comment = {
   articleId: Id;
   authorId?: Id;
@@ -53,7 +65,7 @@ export const communityCollections = (db: mongo.Db) => ({
   notifications: db.collection<{
     recipientId: Id;
     targetId: Id;
-    type: "REPLY" | "APPROVAL";
+    type: NotificationType;
     dedupeKey: string;
     createdAt: Date;
     expiresAt: Date;

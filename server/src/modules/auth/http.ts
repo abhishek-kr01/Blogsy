@@ -54,6 +54,13 @@ import {
 } from "../editorial/schema.ts";
 import { administrator, guardAdminSession } from "./admin.ts";
 import { registerCommunity } from "../community/http.ts";
+import {
+  registerCommunication,
+  unsubscribeInput,
+} from "../communication/http.ts";
+import { subscriptions } from "../communication/subscriptions.ts";
+import { recordWebhook, verifyWebhook } from "../communication/webhook.ts";
+import { notify } from "../communication/notifications.ts";
 
 const csrfAge = 30 * 60_000;
 const minutes = 60_000;
@@ -848,6 +855,115 @@ export function authRouter({
     id: editorialId,
     query,
   });
+  // The standard one-click request has scoped token proof and no cookie or Origin.
+  router.get("/newsletter/unsubscribe", noStore, (request, response) => {
+    const token = unsubscribeInput.safeParse(request.query.token);
+    return response
+      .set("Referrer-Policy", "no-referrer")
+      .redirect(
+        303,
+        "/newsletter/unsubscribe" +
+          (token.success ? "#token=" + token.data : ""),
+      );
+  });
+  router.post(
+    "/newsletter/unsubscribe",
+    noStore,
+    express.urlencoded({ extended: false, limit: "1kb", parameterLimit: 2 }),
+    async (request, response, next) => {
+      if (!request.is("application/x-www-form-urlencoded")) return next();
+      const token = unsubscribeInput.safeParse(request.query.token);
+      if (!token.success || request.body?.["List-Unsubscribe"] !== "One-Click")
+        return sendError(
+          response,
+          422,
+          "INVALID_LINK",
+          "This newsletter link is invalid.",
+        );
+      const context = await database();
+      if (!context) return unavailable(response);
+      await service(context).transaction((session) =>
+        subscriptions(context.db, settings).unsubscribe(token.data, session),
+      );
+      return response.sendStatus(204);
+    },
+  );
+  registerCommunication(
+    {
+      get: communityGet,
+      write: communityWrite,
+      id: editorialId,
+      query,
+    },
+    (path, schema, status, run) => {
+      mutation(path, schema, async (input, context, request, response) => {
+        const email =
+          input &&
+          typeof input === "object" &&
+          "email" in input &&
+          typeof input.email === "string"
+            ? input.email
+            : undefined;
+        if (await limited(context, request, response, path, 20, 60, email))
+          return;
+        const auth = service(context);
+        const actor =
+          path === "/contact"
+            ? await auth.current(authorization(request), false)
+            : null;
+        const result = await auth.transaction(async (session) => {
+          const user = actor
+            ? await accountService(context.db, context.client, settings).guard(
+                actor,
+                session,
+              )
+            : undefined;
+          return run(context.db, input, user, session);
+        });
+        return success(response, result, status);
+      });
+    },
+    settings,
+    origin,
+  );
+
+  router.post(
+    "/webhooks/resend",
+    noStore,
+    express.raw({ type: "application/json", limit: "64kb", inflate: false }),
+    async (request, response) => {
+      const secret = settings.resendWebhookSecret;
+      if (!secret) return unavailable(response);
+      const raw: unknown = request.body;
+      const id = request.get("svix-id") ?? "";
+      if (
+        !Buffer.isBuffer(raw) ||
+        !verifyWebhook(
+          secret,
+          raw,
+          id,
+          request.get("svix-timestamp") ?? "",
+          request.get("svix-signature") ?? "",
+        )
+      )
+        return sendError(
+          response,
+          400,
+          "INVALID_WEBHOOK",
+          "Webhook could not be verified.",
+        );
+      const context = await database();
+      if (!context) return unavailable(response);
+      if (!(await recordWebhook(context.db, context.client, settings, raw, id)))
+        return sendError(
+          response,
+          400,
+          "INVALID_WEBHOOK",
+          "Webhook could not be processed.",
+        );
+      return response.sendStatus(204);
+    },
+  );
 
   async function publishFor(context: Context, request: Request) {
     return publication(
@@ -868,13 +984,37 @@ export function authRouter({
         confirm: z.literal(true),
       })
       .strict(),
-    async (input, context, request, response) =>
-      success(
-        response,
-        await (
-          await publishFor(context, request)
-        ).publish(editorialId(request), input),
-      ),
+    async (input, context, request, response) => {
+      const actor = await owner(context, request);
+      const id = editorialId(request);
+      try {
+        return success(
+          response,
+          await publication(context.db, context.client, actor, media).publish(
+            id,
+            input,
+          ),
+        );
+      } catch (cause) {
+        if (
+          cause instanceof AccountError &&
+          cause.code === "PUBLICATION_MEDIA"
+        ) {
+          await service(context).transaction(async (session) => {
+            await guardAdminSession(context.db, actor, session);
+            await notify(
+              context.db,
+              actor.user._id,
+              "PUBLICATION_FAILURE",
+              id,
+              session,
+              String(input.expectedDraftVersion),
+            );
+          });
+        }
+        throw cause;
+      }
+    },
   );
   mutation(
     "/admin/articles/:id/unpublish",

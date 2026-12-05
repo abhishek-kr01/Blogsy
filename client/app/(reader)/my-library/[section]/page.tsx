@@ -5,7 +5,7 @@ import {
   ReaderLibrary,
   ReaderNotifications,
 } from "@/components/experience/reader-library";
-import { EmptyState } from "@/components/ui/feedback";
+import { Suggestions } from "@/components/experience/feedback";
 import { currentReader } from "@/lib/current-reader";
 
 export const metadata = {
@@ -50,6 +50,11 @@ export default async function LibrarySection({
   );
   if (!destination) notFound();
   const account = await currentReader();
+  const { item, article } = await searchParams;
+  const id = (value: unknown) =>
+    typeof value === "string" && /^[a-f\d]{24}$/.test(value)
+      ? value
+      : undefined;
   if (!account)
     redirect(
       "/sign-in?returnTo=" + encodeURIComponent("/my-library/" + section),
@@ -64,9 +69,7 @@ export default async function LibrarySection({
         section === "discussions" ? (
         <ReaderLibrary section={section} label={destination.label} />
       ) : (
-        <EmptyState title="Suggestions are coming later">
-          Submitting and tracking suggestions is currently unavailable.
-        </EmptyState>
+        <Suggestions item={id(item)} articleId={id(article)} />
       )}
     </LibraryShell>
   );

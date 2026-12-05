@@ -12,7 +12,11 @@ import {
 } from "./library.ts";
 import type { Id, Page, Tx } from "./library.ts";
 import { communityCollections } from "./store.ts";
-import type { Comment, Report } from "./store.ts";
+import type { Comment, Report, NotificationType } from "./store.ts";
+import {
+  notify as recordNotice,
+  notifyOwner,
+} from "../communication/notifications.ts";
 
 const exposed = ["APPROVED", "REMOVED", "DELETED"] as const;
 const blocked = () =>
@@ -21,7 +25,6 @@ const blocked = () =>
     "DISCUSSION_RESTRICTED",
     "This discussion is closed or your account cannot post.",
   );
-const ttl = 90 * 86_400_000;
 
 export function discussions(db: mongo.Db) {
   const { comments, reports, reactions, notifications } =
@@ -145,19 +148,7 @@ export function discussions(db: mongo.Db) {
       { session },
     );
     if (!eligible.matchedCount) return;
-    const createdAt = new Date();
-    await notifications.updateOne(
-      { recipientId, dedupeKey: type + ":" + row._id },
-      {
-        $setOnInsert: {
-          targetId: row._id,
-          type,
-          createdAt,
-          expiresAt: new Date(createdAt.getTime() + ttl),
-        },
-      },
-      { upsert: true, session },
-    );
+    await recordNotice(db, recipientId, type, row._id, session);
   }
   async function audit(
     actor: User,
@@ -321,6 +312,8 @@ export function discussions(db: mongo.Db) {
       const result = await comments.insertOne(row, { session });
       if (direct && parent)
         await notify({ ...row, _id: result.insertedId }, "REPLY", session);
+      if (!direct)
+        await notifyOwner(db, "MODERATION_PENDING", result.insertedId, session);
       return {
         id: String(result.insertedId),
         status: row.status,
@@ -356,6 +349,7 @@ export function discussions(db: mongo.Db) {
           "AUTHOR_EDIT",
           session,
         );
+      else await notifyOwner(db, "MODERATION_PENDING", id, session);
       return {
         status: row.status === "REJECTED" ? "PENDING" : row.status,
         version: version + 1,
@@ -413,6 +407,8 @@ export function discussions(db: mongo.Db) {
         },
         { session, upsert: true },
       );
+      if (result.upsertedId)
+        await notifyOwner(db, "REPORT_NEW", result.upsertedId, session);
       return !!result.upsertedCount;
     },
     async queue(page: Page, status?: Comment["status"], id?: Id) {
@@ -638,9 +634,11 @@ export function discussions(db: mongo.Db) {
         trusted: !!row.commentTrusted,
       }));
     },
-    async reportQueue(page: Page, status: Report["status"]) {
+    async reportQueue(page: Page, status?: Report["status"], id?: Id) {
       const rows = await reports
-        .find({ status }, { maxTimeMS: 4000 })
+        .find(id ? { _id: id } : { status: status ?? "OPEN" }, {
+          maxTimeMS: 4000,
+        })
         .sort({ createdAt: -1, _id: -1 })
         .skip((page.page - 1) * page.limit)
         .limit(page.limit)
@@ -676,12 +674,13 @@ export function discussions(db: mongo.Db) {
       if (!result.matchedCount) throw conflict();
       await audit(actor, id, "REPORT", "REPORT_" + status, resolution, session);
     },
-    async inbox(recipientId: Id, page: Page, unread: boolean) {
+    async inbox(recipientId: Id, page: Page, unread: boolean, owner = false) {
       const filter = { recipientId, expiresAt: { $gt: new Date() } };
       const rows = await notifications
         .aggregate<
           mongo.WithId<{
-            type: "REPLY" | "APPROVAL";
+            type: NotificationType;
+            targetId: Id;
             createdAt: Date;
             readAt?: Date;
             target?: { _id: Id; article?: { slug: string } };
@@ -714,23 +713,125 @@ export function discussions(db: mongo.Db) {
           { maxTimeMS: 4000 },
         )
         .toArray();
-      const items = rows.map((row): CommunityNotification => ({
-        id: String(row._id),
-        message: !row.target
-          ? "This discussion update is unavailable."
-          : row.type === "APPROVAL"
-            ? "Your comment was approved."
-            : "Someone replied to your comment.",
-        href: row.target?.article
-          ? "/articles/" +
-            row.target.article.slug +
-            "?comment=" +
-            row.target._id +
-            "#discussion"
-          : undefined,
-        date: row.createdAt.toISOString(),
-        read: !!row.readAt,
-      }));
+      const items = await Promise.all(
+        rows.map(async (row): Promise<CommunityNotification> => {
+          const base = {
+            id: String(row._id),
+            date: row.createdAt.toISOString(),
+            read: !!row.readAt,
+          };
+          const targetId = row.targetId;
+          const target = String(targetId);
+          if (
+            row.type === "FEEDBACK_RESPONSE" ||
+            row.type === "FEEDBACK_STATUS"
+          ) {
+            const available = await db
+              .collection("suggestions")
+              .findOne({ _id: targetId, userId: recipientId });
+            return {
+              ...base,
+              message: available
+                ? row.type === "FEEDBACK_RESPONSE"
+                  ? "The author responded to your suggestion."
+                  : "Your suggestion status changed."
+                : "This suggestion is unavailable.",
+              href: available
+                ? "/my-library/suggestions?item=" + target
+                : undefined,
+            };
+          }
+          if (row.type === "PUBLICATION") {
+            const article = await articles
+              .liveArticle(targetId)
+              .catch(() => null);
+            return {
+              ...base,
+              message: article
+                ? "A new article was published."
+                : "This article is unavailable.",
+              href: article ? "/articles/" + article.slug : undefined,
+            };
+          }
+          if (row.type !== "REPLY" && row.type !== "APPROVAL") {
+            const destinations = {
+              PUBLICATION_FAILURE: [
+                "articles",
+                "/studio/articles/" + target + "/edit",
+                "A publication attempt needs attention.",
+              ],
+              FEEDBACK_NEW: [
+                "suggestions",
+                "/studio/community/feedback",
+                "A reader submitted a suggestion.",
+              ],
+              CONTACT_NEW: [
+                "contactMessages",
+                "/studio/community/contact",
+                "A new contact message arrived.",
+              ],
+              MODERATION_PENDING: [
+                "comments",
+                "/studio/community/discussions",
+                "A discussion needs moderation.",
+              ],
+              REPORT_NEW: [
+                "reports",
+                "/studio/community/reports",
+                "A new discussion report arrived.",
+              ],
+              CAMPAIGN_FAILURE: [
+                "newsletterCampaigns",
+                "/studio/newsletter/campaigns/" + target,
+                "A newsletter delivery needs attention.",
+              ],
+            } as const;
+            const [collection, route, message] = destinations[row.type];
+            const available =
+              owner &&
+              (await db
+                .collection(collection)
+                .findOne({ _id: targetId }, { projection: { _id: 1 } }));
+            const detail =
+              row.type === "FEEDBACK_NEW" ||
+              row.type === "CONTACT_NEW" ||
+              row.type === "REPORT_NEW" ||
+              row.type === "MODERATION_PENDING";
+            return {
+              ...base,
+              message: available
+                ? message
+                : "This Studio update is unavailable.",
+              href: available
+                ? route +
+                  (row.type === "MODERATION_PENDING" ||
+                  row.type === "REPORT_NEW"
+                    ? "?comment=" + target
+                    : detail
+                      ? "?item=" + target
+                      : "")
+                : undefined,
+            };
+          }
+          return {
+            id: String(row._id),
+            message: !row.target
+              ? "This discussion update is unavailable."
+              : row.type === "APPROVAL"
+                ? "Your comment was approved."
+                : "Someone replied to your comment.",
+            href: row.target?.article
+              ? "/articles/" +
+                row.target.article.slug +
+                "?comment=" +
+                row.target._id +
+                "#discussion"
+              : undefined,
+            date: row.createdAt.toISOString(),
+            read: !!row.readAt,
+          };
+        }),
+      );
       return {
         items,
         unread: await notifications.countDocuments({

@@ -12,6 +12,7 @@ import {
   TopicGrid,
 } from "@/components/editorial/public-publication";
 import { articles as published, terms } from "@/lib/publication";
+import { PublicCommunicationForm } from "@/components/experience/public-communication";
 
 async function HomeContent({
   searchParams,
@@ -44,7 +45,10 @@ async function HomeContent({
   ]).catch(() => null);
   if (!result) return <PublicationUnavailable route="/" />;
   const [latest, featured, topics, series] = result;
-  if (!latest?.items.length) return <PublicationHome name={name} />;
+  if (!latest?.items.length)
+    return (
+      <PublicationHome name={name} newsletterAvailable={!!latest?.available} />
+    );
   const lead = featured?.items[0];
   const recent = latest.items
     .filter((item) => item.id !== lead?.id)
@@ -79,9 +83,7 @@ async function HomeContent({
       )}
       <section className="grid gap-3">
         <h2 className="ds-editorial-heading">Newsletter</h2>
-        <Link href="/newsletter" className="underline">
-          Newsletter updates
-        </Link>
+        <PublicCommunicationForm />
       </section>
     </div>
   );

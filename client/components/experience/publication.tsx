@@ -11,6 +11,7 @@ import { EmptyState } from "@/components/ui/feedback";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/fields";
 import type { ArticleSummary } from "./articles";
+import { PublicCommunicationForm } from "./public-communication";
 
 export function PublicationHeading({
   title,
@@ -58,10 +59,12 @@ export function PublicationHome({
   name,
   articles = [],
   series,
+  newsletterAvailable = false,
 }: {
   name: string;
   articles?: readonly ArticleSummary[];
   series?: { href: string; title: string; description: string; count: number };
+  newsletterAvailable?: boolean;
 }) {
   const [featured, ...latest] = articles;
   return (
@@ -128,18 +131,24 @@ export function PublicationHome({
         </section>
         <section className="grid content-start gap-3 rounded-lg border border-border bg-card p-5">
           <h2 className="ds-editorial-heading">Stay curious</h2>
-          <p className="ds-support">
-            Newsletter subscriptions are unavailable for now.
-          </p>
-          <Field id="newsletter-preview-email" label="Email address">
-            <Input id="newsletter-preview-email" type="email" disabled />
-          </Field>
-          <div className="flex flex-wrap items-center gap-3">
-            <Button disabled>Subscribe</Button>
-            <Link className="ds-label w-fit" href="/newsletter">
-              Newsletter information
-            </Link>
-          </div>
+          {newsletterAvailable ? (
+            <PublicCommunicationForm />
+          ) : (
+            <>
+              <p className="ds-support">
+                Newsletter subscriptions are unavailable for now.
+              </p>
+              <Field id="newsletter-preview-email" label="Email address">
+                <Input id="newsletter-preview-email" type="email" disabled />
+              </Field>
+              <div className="flex flex-wrap items-center gap-3">
+                <Button disabled>Subscribe</Button>
+                <Link className="ds-label w-fit" href="/newsletter">
+                  Newsletter information
+                </Link>
+              </div>
+            </>
+          )}
         </section>
       </div>
     </div>

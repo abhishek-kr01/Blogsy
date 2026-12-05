@@ -110,6 +110,24 @@ test("completes verification, reader sign-in and sign-out, and password recovery
   await expect(
     page.getByRole("heading", { name: "Your reading space" }),
   ).toBeVisible();
+  await page.getByRole("link", { name: "My suggestions" }).click();
+  await page
+    .getByLabel("Type", { exact: true })
+    .selectOption("ARTICLE_REQUEST");
+  await page.getByLabel("Title", { exact: true }).fill("A reading request");
+  await page
+    .getByLabel("Suggestion", { exact: true })
+    .fill("Please write about durable queues.");
+  await page.getByRole("button", { name: "Submit suggestion" }).click();
+  await expect(
+    page
+      .getByRole("status")
+      .filter({ hasText: "Suggestion submitted privately." }),
+  ).toBeVisible();
+  await page.getByRole("link", { name: "A reading request" }).click();
+  await expect(
+    page.getByText("Please write about durable queues.", { exact: true }),
+  ).toBeVisible();
   await page
     .getByRole("navigation", { name: "My Library" })
     .getByRole("link", { name: "Reading history" })

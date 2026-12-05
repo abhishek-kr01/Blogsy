@@ -30,6 +30,9 @@ export type CommunityPreferences = {
   historyEnabled: boolean;
   historyGeneration: number;
   replies: boolean;
+  publication?: boolean;
+  replyEmail?: boolean;
+  feedbackEmail?: boolean;
 };
 export type CommunityNotification = {
   id: string;

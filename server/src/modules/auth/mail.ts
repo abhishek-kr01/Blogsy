@@ -11,6 +11,8 @@ import { cleanupMedia } from "../media/jobs.ts";
 import { detachReaderMedia } from "../media/store.ts";
 import { detachCommunity } from "../community/store.ts";
 import type { MediaRuntime } from "../media/service.ts";
+import { processCommunication } from "../communication/jobs.ts";
+import { detachCommunication } from "../communication/subscriptions.ts";
 
 type Message = {
   to: string;
@@ -18,10 +20,16 @@ type Message = {
   html: string;
   text: string;
   key: string;
+  headers?: Record<string, string>;
+  tags?: { name: string; value: string }[];
 };
 export type MailOutcome =
   | { state: "SUCCEEDED"; providerId?: string }
-  | { state: "RETRY" | "DEAD" | "NEEDS_REVIEW"; lastError: string };
+  | {
+      state: "RETRY" | "DEAD" | "NEEDS_REVIEW";
+      lastError: string;
+      retryAfter?: number;
+    };
 export type MailTransport = (message: Message) => Promise<MailOutcome>;
 const lease = 60_000;
 const sendTimeout = 5_000;
@@ -75,6 +83,8 @@ export function createMailTransport(
                   subject: message.subject,
                   html: message.html,
                   text: message.text,
+                  headers: message.headers,
+                  tags: message.tags,
                 },
           ),
         },
@@ -99,7 +109,14 @@ export function createMailTransport(
       }
       await result.body?.cancel();
       if (result.status === 429)
-        return { state: "RETRY", lastError: "PROVIDER_THROTTLED" };
+        return {
+          state: "RETRY",
+          lastError: "PROVIDER_THROTTLED",
+          retryAfter: Math.min(
+            86_400,
+            Math.max(0, Number(result.headers.get("Retry-After")) || 0),
+          ),
+        };
       if (
         result.status >= 500 ||
         result.status === 409 ||
@@ -381,7 +398,11 @@ export async function processAuthMail(
             { _id: userId, role: "READER", status: "DELETING" },
             { session },
           );
-          if (user && (await detachCommunity(db, session, userId))) {
+          const moreCommunity =
+            user && (await detachCommunity(db, session, userId));
+          const moreCommunication =
+            user && (await detachCommunication(db, session, userId));
+          if (moreCommunity || moreCommunication) {
             await jobs.updateOne(
               fence,
               {
@@ -557,7 +578,7 @@ export function startAuthMail(
   const timer = setInterval(() => {
     pending ??= (async () => {
       const db = await getDatabase();
-      if (db)
+      if (db) {
         await processAuthMail(
           db.db,
           settings,
@@ -566,8 +587,16 @@ export function startAuthMail(
           db.client,
           media,
         );
+        await processCommunication(
+          db.db,
+          db.client,
+          settings,
+          origin,
+          transport,
+        );
+      }
     })()
-      .catch(() => logger.warn("Authentication email processing deferred"))
+      .catch(() => logger.warn("Background communication processing deferred"))
       .finally(() => {
         pending = undefined;
       });

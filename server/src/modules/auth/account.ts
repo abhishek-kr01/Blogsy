@@ -12,6 +12,7 @@ import type { Current } from "./service.ts";
 import type { AuthSettings } from "./settings.ts";
 import { authCollections } from "./store.ts";
 import type { Operation } from "./store.ts";
+import { subscriptions } from "../communication/subscriptions.ts";
 
 export class AccountError extends Error {
   readonly status: number;
@@ -413,6 +414,12 @@ export function accountService(
           },
           { session },
         );
+        if (actor.user.emailVerifiedAt)
+          await subscriptions(db, settings).stopAddress(
+            actor.user.emailNormalized,
+            session,
+            true,
+          );
         await jobs.insertOne(
           {
             type: "ACCOUNT_DELETE",

@@ -67,7 +67,9 @@ function StudioNavigation({
                 ? "/studio/content/categories"
                 : owner && label === "Community"
                   ? "/studio/community/discussions"
-                  : destination;
+                  : owner && label === "Newsletter"
+                    ? "/studio/newsletter/campaigns"
+                    : destination;
         const content = (
           <>
             <Icon aria-hidden="true" className="size-4 shrink-0" />
@@ -84,7 +86,9 @@ function StudioNavigation({
                 ? "/studio/content"
                 : label === "Community" && owner
                   ? "/studio/community"
-                  : href !== "/studio"
+                  : label === "Newsletter" && owner
+                    ? "/studio/newsletter"
+                    : href !== "/studio"
             }
             title={sidebar ? label : undefined}
             className={cn("min-w-0", linkClass)}
@@ -135,7 +139,11 @@ export function StudioShell({
         ? [{ label: "Studio", href: "/studio" }, { label: "Security" }]
         : path === "/studio/media"
           ? [{ label: "Studio", href: "/studio" }, { label: "Media" }]
-          : [{ label: "Overview" }];
+          : path.startsWith("/studio/community/")
+            ? [{ label: "Studio", href: "/studio" }, { label: "Community" }]
+            : path.startsWith("/studio/newsletter/")
+              ? [{ label: "Studio", href: "/studio" }, { label: "Newsletter" }]
+              : [{ label: "Overview" }];
 
   return (
     <div className="flex min-h-dvh">

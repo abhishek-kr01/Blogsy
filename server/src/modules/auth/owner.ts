@@ -10,6 +10,7 @@ export async function ownerAudit(
   owner: mongo.ObjectId,
   action: string,
   session: mongo.ClientSession,
+  safeMetadata: Record<string, string> = {},
 ) {
   await authCollections(db).activity.insertOne(
     {
@@ -17,7 +18,7 @@ export async function ownerAudit(
       entityType: "USER",
       entityId: owner,
       action,
-      safeMetadata: {},
+      safeMetadata,
       createdAt: new Date(),
     },
     { session },

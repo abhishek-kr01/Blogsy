@@ -23,7 +23,12 @@ export type User = {
   commentTrusted?: boolean;
   historyEnabled: boolean;
   historyGeneration: number;
-  notificationPreferences: { replies: boolean };
+  notificationPreferences: {
+    replies: boolean;
+    publication?: boolean;
+    replyEmail?: boolean;
+    feedbackEmail?: boolean;
+  };
   createdAt: Date;
   updatedAt: Date;
 };

@@ -265,9 +265,6 @@ export function AccountSettings({
             />
           </Field>
         </SettingsForm>
-        <p className="ds-support">
-          Newsletter preferences will be available when subscriptions launch.
-        </p>
       </Panel>
 
       {failure && (

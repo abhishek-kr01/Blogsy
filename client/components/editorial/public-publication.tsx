@@ -358,6 +358,12 @@ export function PublicReading({
           </nav>
         )}
       </article>
+      <Link
+        href={"/my-library/suggestions?article=" + article.id}
+        className="ds-label w-fit underline"
+      >
+        Send a suggestion about this article
+      </Link>
       {community}
       {(article.previous || article.next) && (
         <nav

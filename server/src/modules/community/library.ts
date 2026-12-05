@@ -29,6 +29,9 @@ export const preferences = (user: User): CommunityPreferences => ({
   historyEnabled: user.historyEnabled,
   historyGeneration: user.historyGeneration,
   replies: user.notificationPreferences.replies,
+  publication: !!user.notificationPreferences.publication,
+  replyEmail: !!user.notificationPreferences.replyEmail,
+  feedbackEmail: !!user.notificationPreferences.feedbackEmail,
 });
 export const articleLookup = (
   db: mongo.Db,
@@ -65,7 +68,12 @@ export function library(db: mongo.Db) {
     const [row] = await articles
       .aggregate<{
         liveRevisionId: Id;
-        liveSummary: { commentsEnabled: boolean; slug: string };
+        liveSummary: {
+          commentsEnabled: boolean;
+          slug: string;
+          title: string;
+          excerpt?: string;
+        };
       }>(publicEditorial(db).livePipeline({ _id: id }), {
         session,
         maxTimeMS: 4000,
@@ -279,7 +287,13 @@ export function library(db: mongo.Db) {
     },
     async setPreferences(
       user: User,
-      input: { historyEnabled?: boolean; replies?: boolean },
+      input: {
+        historyEnabled?: boolean;
+        replies?: boolean;
+        publication?: boolean;
+        replyEmail?: boolean;
+        feedbackEmail?: boolean;
+      },
       session: Tx,
     ) {
       const updated = await users.findOneAndUpdate(
@@ -289,9 +303,18 @@ export function library(db: mongo.Db) {
             ...(input.historyEnabled === undefined
               ? {}
               : { historyEnabled: input.historyEnabled }),
-            ...(input.replies === undefined
-              ? {}
-              : { "notificationPreferences.replies": input.replies }),
+            ...Object.fromEntries(
+              (
+                [
+                  "replies",
+                  "publication",
+                  "replyEmail",
+                  "feedbackEmail",
+                ] as const
+              )
+                .filter((key) => input[key] !== undefined)
+                .map((key) => ["notificationPreferences." + key, input[key]]),
+            ),
           },
           ...(input.historyEnabled !== undefined &&
           input.historyEnabled !== user.historyEnabled
