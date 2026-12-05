@@ -39,9 +39,11 @@ const studioDestinations = [
 function StudioNavigation({
   collapsed = false,
   sidebar = false,
+  owner = false,
 }: {
   collapsed?: boolean;
   sidebar?: boolean;
+  owner?: boolean;
 }) {
   const labelClass = collapsed
     ? "sr-only"
@@ -55,7 +57,13 @@ function StudioNavigation({
       : undefined;
   return (
     <nav aria-label="Studio" className="grid gap-1">
-      {studioDestinations.map(({ label, href, icon: Icon }) => {
+      {studioDestinations.map(({ label, href: destination, icon: Icon }) => {
+        const href =
+          owner && label === "Settings"
+            ? "/studio/settings/security"
+            : owner && label === "Publishing"
+              ? undefined
+              : destination;
         const content = (
           <>
             <Icon aria-hidden="true" className="size-4 shrink-0" />
@@ -66,6 +74,7 @@ function StudioNavigation({
           <ShellLink
             key={label}
             href={href}
+            prefetch={owner ? false : undefined}
             activeGroup={href !== "/studio"}
             title={sidebar ? label : undefined}
             className={cn("min-w-0", linkClass)}
@@ -98,12 +107,21 @@ function StudioNavigation({
   );
 }
 
-export function StudioShell({ children }: { children: ReactNode }) {
+export function StudioShell({
+  children,
+  owner,
+}: {
+  children: ReactNode;
+  owner?: string;
+}) {
   const [collapsed, setCollapsed] = useState(false);
-  const publishing = usePathname().startsWith("/studio/articles");
+  const path = usePathname();
+  const publishing = path.startsWith("/studio/articles");
   const breadcrumbs = publishing
     ? [{ label: "Studio", href: "/studio" }, { label: "Publishing" }]
-    : [{ label: "Overview" }];
+    : path.startsWith("/studio/settings")
+      ? [{ label: "Studio", href: "/studio" }, { label: "Security" }]
+      : [{ label: "Overview" }];
 
   return (
     <div className="flex min-h-dvh">
@@ -131,7 +149,7 @@ export function StudioShell({ children }: { children: ReactNode }) {
             </div>
           )}
         </div>
-        <StudioNavigation collapsed={collapsed} sidebar />
+        <StudioNavigation collapsed={collapsed} sidebar owner={!!owner} />
       </aside>
       <div className="min-w-0 flex-1">
         <header className="sticky top-0 z-20 flex min-h-[var(--studio-topbar-height)] flex-wrap items-center justify-between gap-2 border-b border-border bg-background px-[var(--gutter)] py-2">
@@ -144,7 +162,7 @@ export function StudioShell({ children }: { children: ReactNode }) {
                 description="Navigate the publishing workspace."
                 variant="drawer"
               >
-                <StudioNavigation />
+                <StudioNavigation owner={!!owner} />
               </Dialog>
             </div>
             <div className="md:hidden">
@@ -164,7 +182,7 @@ export function StudioShell({ children }: { children: ReactNode }) {
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <ThemeSelect compact />
-            <AccountControls studio />
+            <AccountControls studio owner={owner} />
           </div>
         </header>
         <main

@@ -62,6 +62,9 @@ export function createApp({
       "/reset-password",
       "/verify-email-change",
       "/auth/link-account",
+      "/studio/sign-in",
+      "/studio/mfa",
+      "/studio/mfa/enroll",
     ],
     (_request, response, next) => {
       response.set({
@@ -76,6 +79,14 @@ export function createApp({
       next();
     },
   );
+  app.use("/studio", (_request, response, next) => {
+    response.set({
+      "Cache-Control": "private, no-store",
+      "X-Robots-Tag": "noindex, nofollow",
+      "Referrer-Policy": "no-referrer",
+    });
+    next();
+  });
   app.use("/my-library", (_request, response, next) => {
     response.set("Cache-Control", "private, no-store");
     next();

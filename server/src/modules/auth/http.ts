@@ -34,6 +34,7 @@ import { authCollections } from "./store.ts";
 import { AccountError, accountService, recentProof } from "./account.ts";
 import { createGoogleProvider, googleService } from "./google.ts";
 import type { GoogleProvider } from "./google.ts";
+import { administrator } from "./admin.ts";
 
 const csrfAge = 30 * 60_000;
 const minutes = 60_000;
@@ -115,6 +116,10 @@ export function authRouter({
   const csrfName = secure ? "__Host-blogsy_csrf" : "blogsy_csrf_local";
   const googleName = secure ? "__Host-blogsy_oidc" : "blogsy_oidc_local";
   const proofName = secure ? "__Host-blogsy_proof" : "blogsy_proof_local";
+  const challengeName = secure ? "__Host-blogsy_mfa" : "blogsy_mfa_local";
+  const bindingName = secure
+    ? "__Host-blogsy_mfa_browser"
+    : "blogsy_mfa_browser_local";
   const provider =
     googleProvider ??
     (settings.google && createGoogleProvider(settings.google));
@@ -126,10 +131,35 @@ export function authRouter({
   };
   const authorization = (request: Request) =>
     cookieValue(request.headers.cookie, sessionName);
-  function setSession(response: Response, raw: string) {
-    response.cookie(sessionName, raw, { ...cookie, maxAge: 30 * 86_400_000 });
+  const restricted = (request: Request) => ({
+    raw: cookieValue(request.headers.cookie, challengeName),
+    browser: cookieValue(request.headers.cookie, bindingName),
+  });
+  function setChallenge(
+    response: Response,
+    value: { raw: string; browser: string },
+  ) {
+    response.cookie(challengeName, value.raw, {
+      ...cookie,
+      maxAge: 5 * minutes,
+    });
+    response.cookie(bindingName, value.browser, {
+      ...cookie,
+      maxAge: 5 * minutes,
+    });
+  }
+  function clearChallenge(response: Response) {
+    response.clearCookie(challengeName, cookie);
+    response.clearCookie(bindingName, cookie);
+  }
+  function setSession(response: Response, raw: string, owner = false) {
+    response.cookie(sessionName, raw, {
+      ...cookie,
+      maxAge: (owner ? 1 : 30) * 86_400_000,
+    });
     response.clearCookie(csrfName, cookie);
     response.clearCookie(proofName, cookie);
+    clearChallenge(response);
   }
   const preauth = (request: Request) => {
     const value = cookieValue(request.headers.cookie, csrfName);
@@ -150,10 +180,8 @@ export function authRouter({
     const raw = authorization(request);
     if (
       validToken(raw) &&
-      (await createAuthService(context.db, context.client, settings).current(
-        raw,
-        false,
-      ))
+      ((await service(context).current(raw, false)) ||
+        (await service(context).current(raw, false, "ADMIN")))
     )
       return "session:" + raw;
     const nonce = preauth(request);
@@ -304,6 +332,8 @@ export function authRouter({
     success(response, { status: "accepted" }, 202);
   const service = (context: Context) =>
     createAuthService(context.db, context.client, settings);
+  const admin = (context: Context) =>
+    administrator(context.db, context.client, settings);
 
   mutation(
     "register",
@@ -370,7 +400,11 @@ export function authRouter({
         return invalidLink(response);
       // Reset can run in another reader's browser. Only clear a now-invalid local cookie.
       const raw = authorization(request);
-      if (raw && !(await service(context).current(raw, false)))
+      if (
+        raw &&
+        !(await service(context).current(raw, false)) &&
+        !(await service(context).current(raw, false, "ADMIN"))
+      )
         response.clearCookie(sessionName, cookie);
       return success(response, { status: "password_reset" });
     },
@@ -380,7 +414,23 @@ export function authRouter({
       await limited(context, request, response, "login", 30, 15, input.email, 5)
     )
       return;
-    const login = await service(context).login(input, authorization(request));
+    if (input.intent === "studio") {
+      const pending = await admin(context).password(
+        input.email,
+        input.password,
+      );
+      if (pending) {
+        setChallenge(response, pending);
+        return success(response, {
+          next:
+            pending.phase === "enroll" ? "/studio/mfa/enroll" : "/studio/mfa",
+        });
+      }
+    }
+    const login =
+      input.intent === "studio"
+        ? null
+        : await service(context).login(input, authorization(request));
     if (!login)
       return sendError(
         response,
@@ -445,6 +495,232 @@ export function authRouter({
     response.clearCookie(proofName, cookie);
   };
   const sessionId = z.string().regex(/^[a-fA-F0-9]{24}$/);
+  const empty = z.object({}).strict();
+  const code = z.string().regex(/^\d{6}$/);
+  const adminOperations = z.enum([
+    "admin-password",
+    "admin-recovery-codes",
+    "admin-re-enroll",
+    "admin-logout-all",
+  ]);
+  async function owner(context: Context, request: Request, touch = false) {
+    const actor = await service(context).current(
+      authorization(request),
+      touch,
+      "ADMIN",
+    );
+    if (!actor)
+      throw new AccountError(
+        401,
+        "AUTH_REQUIRED",
+        "Sign in to Studio and verify MFA.",
+      );
+    return actor;
+  }
+  router.get("/auth/mfa/status", noStore, async (request, response) => {
+    const context = await database();
+    if (!context) return unavailable(response);
+    return success(response, await admin(context).status(restricted(request)));
+  });
+  mutation("mfa/cancel", empty, async (_input, context, request, response) => {
+    await admin(context).cancel(restricted(request));
+    clearChallenge(response);
+    return response.status(204).end();
+  });
+  mutation("mfa/enroll", empty, async (_input, context, request, response) =>
+    success(response, await admin(context).enroll(restricted(request))),
+  );
+  mutation(
+    "mfa/confirm",
+    z.object({ code }).strict(),
+    async (input, context, request, response) => {
+      const result = await admin(context).verify(
+        restricted(request),
+        "enroll",
+        input,
+        authorization(request),
+      );
+      setSession(response, result.raw, true);
+      return success(response, { codes: result.codes });
+    },
+  );
+  mutation(
+    "mfa/verify",
+    z.union([
+      z.object({ code }).strict(),
+      z
+        .object({
+          code: z.string().regex(/^[A-Za-z0-9_-]{22}$/),
+          recovery: z.literal(true),
+        })
+        .strict(),
+    ]),
+    async (input, context, request, response) => {
+      const result = await admin(context).verify(
+        restricted(request),
+        "verify",
+        input,
+        authorization(request),
+      );
+      setSession(response, result.raw, true);
+      return success(response, { status: "verified" });
+    },
+  );
+  router.get("/admin/me", noStore, async (request, response) => {
+    const context = await database();
+    if (!context) return unavailable(response);
+    const { user } = await owner(context, request, true);
+    return success(response, {
+      id: user._id.toHexString(),
+      displayName: user.displayName,
+      email: user.email,
+    });
+  });
+  router.get("/admin/sessions", noStore, async (request, response) => {
+    const context = await database();
+    if (!context) return unavailable(response);
+    const page = z.coerce
+      .number()
+      .int()
+      .min(1)
+      .max(1000)
+      .safeParse(request.query.page ?? 1);
+    if (!page.success)
+      return sendError(
+        response,
+        422,
+        "VALIDATION_ERROR",
+        "Invalid session page.",
+      );
+    return success(
+      response,
+      await accounts(context).list(await owner(context, request), page.data),
+    );
+  });
+  mutation(
+    "/admin/sessions/:id",
+    empty,
+    async (_input, context, request, response) => {
+      const actor = await owner(context, request);
+      const id = sessionId.safeParse(request.params.id);
+      if (!id.success)
+        return sendError(response, 404, "NOT_FOUND", "Session not found.");
+      const target = new mongo.ObjectId(id.data);
+      await accounts(context).revoke(actor, target);
+      if (actor.session._id.equals(target)) clearIdentity(response);
+      return response.status(204).end();
+    },
+    "delete",
+  );
+  mutation(
+    "/admin/logout",
+    empty,
+    async (_input, context, request, response) => {
+      await owner(context, request);
+      await service(context).revoke(authorization(request));
+      clearIdentity(response);
+      return response.status(204).end();
+    },
+  );
+  mutation(
+    "/admin/reauth",
+    z.object({ operation: adminOperations, password, code }).strict(),
+    async (input, context, request, response) => {
+      const actor = await owner(context, request);
+      if (
+        await limited(
+          context,
+          request,
+          response,
+          "studio-reauth",
+          20,
+          15,
+          actor.user._id.toHexString(),
+          10,
+        )
+      )
+        return;
+      return success(response, {
+        proof: await admin(context).reauthenticate(
+          actor,
+          input.operation,
+          input.password,
+          input.code,
+        ),
+      });
+    },
+  );
+  mutation(
+    "/admin/password",
+    z.object({ proof: verificationToken, newPassword }).strict(),
+    async (input, context, request, response) => {
+      const actor = await owner(context, request);
+      if (
+        await limited(
+          context,
+          request,
+          response,
+          "studio-password",
+          20,
+          15,
+          actor.user._id.toHexString(),
+          10,
+        )
+      )
+        return;
+      await admin(context).securityChange(
+        actor,
+        "admin-password",
+        input.proof,
+        input.newPassword,
+      );
+      clearIdentity(response);
+      return response.status(204).end();
+    },
+  );
+  mutation(
+    "/admin/logout-all",
+    z.object({ proof: verificationToken }).strict(),
+    async (input, context, request, response) => {
+      await admin(context).securityChange(
+        await owner(context, request),
+        "admin-logout-all",
+        input.proof,
+      );
+      clearIdentity(response);
+      return response.status(204).end();
+    },
+  );
+  mutation(
+    "mfa/recovery-codes",
+    z.object({ proof: verificationToken }).strict(),
+    async (input, context, request, response) => {
+      const result = await admin(context).securityChange(
+        await owner(context, request),
+        "admin-recovery-codes",
+        input.proof,
+      );
+      if (!result.raw || !result.codes)
+        throw new Error("Recovery codes were not issued");
+      setSession(response, result.raw, true);
+      return success(response, { codes: result.codes });
+    },
+  );
+  mutation(
+    "mfa/re-enroll",
+    z.object({ proof: verificationToken }).strict(),
+    async (input, context, request, response) => {
+      const { challenge } = await admin(context).securityChange(
+        await owner(context, request),
+        "admin-re-enroll",
+        input.proof,
+      );
+      if (!challenge) throw new Error("Enrollment challenge was not issued");
+      clearIdentity(response);
+      setChallenge(response, challenge);
+      return success(response, { next: "/studio/mfa/enroll" });
+    },
+  );
   router.get("/me/sessions", noStore, async (request, response) => {
     const context = await database();
     if (!context) return unavailable(response);

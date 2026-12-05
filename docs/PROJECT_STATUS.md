@@ -53,3 +53,7 @@ Manual screen-reader, native picker popup, and actual Safari and mobile-device c
 ## M2B Google authentication and account management
 
 **M2B is complete on `dev`.** The reviewed implementation adds protected reader settings, owned session management, recent proof for sensitive changes, password and verified email changes, explicit Google linking and sign-in, and durable reader deletion. All hosted Foundation CI gates passed. The [M2B implementation record](technical/M2B_IMPLEMENTATION.md) documents the security review, 103 local tests, and open release verification. M2C remains planned. [Implementation commit](https://github.com/abhishek-kr01/Blogsy/commit/561a9398880cb9808a22038bca8b152dc274d697) · [Hosted Foundation CI](https://github.com/abhishek-kr01/Blogsy/actions/runs/47488506782)
+
+## M2C administrator security and Studio authorization
+
+M2C adds controlled owner provisioning and offline recovery, TOTP and one-time recovery codes, privileged sessions and sensitive-action proof, and protected Studio overview and security settings. The final review corrected the native submission method on Studio credential forms. The [M2C implementation record](technical/M2C_IMPLEMENTATION.md) describes local setup, verification and outstanding release work. M2 closure awaits hosted Foundation CI.

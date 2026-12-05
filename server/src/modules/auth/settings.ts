@@ -9,6 +9,11 @@ const schema = z.object({
   AUTH_CSRF_KEY: key,
   AUTH_TOKEN_ENCRYPTION_KEY: key,
   AUTH_RATE_LIMIT_KEY: key,
+  AUTH_TOTP_ENCRYPTION_KEY: key,
+  AUTH_TOTP_KEY_ID: z
+    .string()
+    .regex(/^[\w-]{1,32}$/)
+    .default("v1"),
   AUTH_TOKEN_KEY_ID: z
     .string()
     .regex(/^[\w-]{1,32}$/)
@@ -48,6 +53,14 @@ export function loadAuthSettings(
   ];
   const configured = keyValues.filter((value) => value !== undefined);
   if (
+    env.AUTH_TOTP_ENCRYPTION_KEY &&
+    configured.some(
+      (value) =>
+        value.toLowerCase() === env.AUTH_TOTP_ENCRYPTION_KEY?.toLowerCase(),
+    )
+  )
+    throw new Error("Use a separate administrator TOTP encryption key.");
+  if (
     (persistent ||
       production ||
       env.AUTH_MAIL_TRANSPORT !== "sink" ||
@@ -81,6 +94,12 @@ export function loadAuthSettings(
     csrfKey,
     encryptionKey,
     rateKey,
+    totp: env.AUTH_TOTP_ENCRYPTION_KEY
+      ? {
+          key: Buffer.from(env.AUTH_TOTP_ENCRYPTION_KEY, "hex"),
+          keyId: env.AUTH_TOTP_KEY_ID,
+        }
+      : undefined,
     keyId: env.AUTH_TOKEN_KEY_ID,
     transport: env.AUTH_MAIL_TRANSPORT,
     from: env.AUTH_MAIL_FROM,

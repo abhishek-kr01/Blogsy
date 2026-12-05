@@ -2,7 +2,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 
 export default function Publishing() {
-  if (process.env.NODE_ENV === "development") {
+  if (
+    process.env.NODE_ENV === "development" &&
+    process.env.BLOGSY_ADMIN_ENABLED !== "1"
+  ) {
     return (
       <div className="grid max-w-3xl gap-4">
         <h1 className="ds-studio-title">Publishing</h1>

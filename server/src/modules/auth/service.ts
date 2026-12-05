@@ -17,6 +17,7 @@ import type { Purpose, User, Session, MailJob } from "./store.ts";
 
 const ObjectId = mongoose.mongo.ObjectId;
 const sessionTouch = 5 * 60_000;
+const adminIdle = 12 * 60 * 60_000;
 export type Current = { session: mongo.WithId<Session>; user: User };
 export type Access = "READER" | "ADMIN";
 
@@ -153,6 +154,7 @@ export function createAuthService(
   async function current(
     raw: string | undefined,
     touch = true,
+    role: Access = "READER",
   ): Promise<Current | null> {
     if (!validToken(raw)) return null;
     const now = new Date();
@@ -174,11 +176,21 @@ export function createAuthService(
     });
     if (!user) return null;
     const identity = { session, user };
-    // M2A never grants an administrator session, even with a preexisting document.
-    if (authorize(identity, "READER")) return null;
+    if (authorize(identity, role)) return null;
+    if (
+      role === "ADMIN" &&
+      (!settings.totp ||
+        !user.mfa?.enabledAt ||
+        !user.mfa.encryptedSecret?.startsWith(settings.totp.keyId + ".") ||
+        session.enrollmentVersion !== user.mfa.version)
+    )
+      return null;
     if (touch && now.getTime() - session.lastSeenAt.getTime() >= sessionTouch) {
       const expiresAt = new Date(
-        Math.min(now.getTime() + 7 * day, session.absoluteExpiresAt.getTime()),
+        Math.min(
+          now.getTime() + (role === "ADMIN" ? adminIdle : 7 * day),
+          session.absoluteExpiresAt.getTime(),
+        ),
       );
       const renewal = await sessions.updateOne(
         {
@@ -195,7 +207,7 @@ export function createAuthService(
           },
         },
       );
-      if (!renewal.matchedCount) return current(raw, false);
+      if (!renewal.matchedCount) return current(raw, false, role);
     }
     return identity;
   }
@@ -213,8 +225,41 @@ export function createAuthService(
     );
   }
 
-  async function establish(user: User, previous?: string) {
+  async function issueSession(
+    user: User,
+    session: mongo.ClientSession,
+    previous?: string,
+  ) {
     const raw = opaqueToken();
+    const now = new Date();
+    const admin = user.role === "ADMIN";
+    if (admin && (!user.mfa?.enabledAt || !user.mfa.encryptedSecret))
+      throw new Error("Active MFA enrollment required");
+    const idleExpiresAt = new Date(
+      now.getTime() + (admin ? adminIdle : 7 * day),
+    );
+    await sessions.insertOne(
+      {
+        userId: user._id,
+        tokenDigest: digest(raw),
+        authVersion: user.authVersion,
+        assurance: admin ? "MFA" : "VERIFIED_READER",
+        ...(admin ? { enrollmentVersion: user.mfa?.version } : {}),
+        issuedAt: now,
+        lastSeenAt: now,
+        idleExpiresAt,
+        absoluteExpiresAt: new Date(now.getTime() + (admin ? day : 30 * day)),
+        expiresAt: idleExpiresAt,
+        createdAt: now,
+        updatedAt: now,
+      },
+      { session },
+    );
+    await revoke(previous, session);
+    return raw;
+  }
+
+  async function establish(user: User, previous?: string) {
     const created = await transaction(async (session) => {
       const guard = await users.updateOne(
         {
@@ -228,34 +273,16 @@ export function createAuthService(
         { $currentDate: { updatedAt: true } },
         { session },
       );
-      if (!guard.matchedCount) return false;
-      const now = new Date();
-      const idleExpiresAt = new Date(now.getTime() + 7 * day);
-      await sessions.insertOne(
-        {
-          userId: user._id,
-          tokenDigest: digest(raw),
-          authVersion: user.authVersion,
-          assurance: "VERIFIED_READER",
-          issuedAt: now,
-          lastSeenAt: now,
-          idleExpiresAt,
-          absoluteExpiresAt: new Date(now.getTime() + 30 * day),
-          expiresAt: idleExpiresAt,
-          createdAt: now,
-          updatedAt: now,
-        },
-        { session },
-      );
-      await revoke(previous, session);
-      return true;
+      if (!guard.matchedCount || user.role !== "READER") return null;
+      return issueSession(user, session, previous);
     });
-    return created ? raw : null;
+    return created;
   }
 
   return {
     transaction,
     establish,
+    issueSession,
     issue,
     queue,
     current,

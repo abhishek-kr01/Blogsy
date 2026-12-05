@@ -12,6 +12,12 @@ export type User = {
   emailVerifiedAt?: Date;
   deletedAt?: Date;
   authVersion: number;
+  mfa?: {
+    version: number;
+    encryptedSecret?: string;
+    enabledAt?: Date;
+    lastAcceptedStep?: number;
+  };
   commentRestricted: boolean;
   historyEnabled: boolean;
   historyGeneration: number;
@@ -24,6 +30,7 @@ export type Session = {
   userId: mongo.ObjectId;
   tokenDigest: string;
   authVersion: number;
+  enrollmentVersion?: number;
   assurance: "PASSWORD" | "VERIFIED_READER" | "MFA";
   issuedAt: Date;
   lastSeenAt: Date;
@@ -37,15 +44,23 @@ export type Session = {
 
 export type Purpose = "VERIFY_EMAIL" | "RESET_PASSWORD" | "CHANGE_EMAIL";
 export type Operation = "email" | "delete" | "link" | "logout-all";
+export type AdminOperation =
+  | "admin-password"
+  | "admin-recovery-codes"
+  | "admin-re-enroll"
+  | "admin-logout-all";
 export type AuthToken = {
   _id: mongo.ObjectId;
-  purpose: Purpose | "OIDC" | "REAUTH";
+  purpose: Purpose | "OIDC" | "REAUTH" | "MFA_CHALLENGE";
   tokenDigest: string;
   userId: mongo.ObjectId;
   authVersion: number;
   targetEmail?: string;
   sessionId?: mongo.ObjectId;
-  operation?: Operation;
+  operation?: Operation | AdminOperation | "enroll" | "verify";
+  enrollmentVersion?: number;
+  browserDigest?: string;
+  encryptedContext?: string;
   expiresAt: Date;
   consumedAt?: Date;
   attemptCount: number;
@@ -102,6 +117,20 @@ export function authCollections(db: mongo.Db) {
       expiresAt: Date;
     }>("rateLimits"),
     jobs: db.collection<MailJob>("jobs"),
+    recoveryCodes: db.collection<{
+      userId: mongo.ObjectId;
+      enrollmentVersion: number;
+      codeDigest: string;
+      usedAt?: Date;
+    }>("mfaRecoveryCodes"),
+    activity: db.collection<{
+      actorId: mongo.ObjectId;
+      entityType: "USER";
+      entityId: mongo.ObjectId;
+      action: string;
+      safeMetadata: Record<string, string>;
+      createdAt: Date;
+    }>("activityLogs"),
     identities: db.collection<{
       userId: mongo.ObjectId;
       issuer: string;
@@ -134,6 +163,7 @@ export function authCollections(db: mongo.Db) {
 }
 
 export async function migrateAuth(db: mongo.Db) {
+  const { recoveryCodes, activity } = authCollections(db);
   const {
     users,
     sessions,
@@ -145,6 +175,14 @@ export async function migrateAuth(db: mongo.Db) {
     oidcDeletionGuards,
   } = authCollections(db);
   await Promise.all([
+    recoveryCodes.createIndexes([
+      { key: { userId: 1, codeDigest: 1 }, unique: true },
+      { key: { userId: 1, enrollmentVersion: 1 } },
+    ]),
+    activity.createIndexes([
+      { key: { createdAt: -1 } },
+      { key: { entityType: 1, entityId: 1, createdAt: -1 } },
+    ]),
     oidcDeletionGuards.createIndex({ expiresAt: 1 }, { expireAfterSeconds: 0 }),
     identities.createIndexes([
       { key: { issuer: 1, subject: 1 }, unique: true },

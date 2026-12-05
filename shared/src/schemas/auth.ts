@@ -38,6 +38,7 @@ export const loginInput = z
     email: emailAddress,
     password: boundedPassword.min(1),
     returnTo: z.string().max(512).optional(),
+    intent: z.literal("studio").optional(),
   })
   .strict();
 

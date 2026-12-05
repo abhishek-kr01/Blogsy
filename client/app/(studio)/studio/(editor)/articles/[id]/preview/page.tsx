@@ -4,7 +4,10 @@ export default async function PreviewArticle({
   params,
   searchParams,
 }: PageProps<"/studio/articles/[id]/preview">) {
-  if (process.env.NODE_ENV === "development") {
+  if (
+    process.env.NODE_ENV === "development" &&
+    process.env.BLOGSY_ADMIN_ENABLED !== "1"
+  ) {
     const { id } = await params;
     if (id !== "layout-example") notFound();
     const { PreviewShell } = await import("@/components/shell/preview-shell");

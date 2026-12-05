@@ -1,12 +1,15 @@
 import type { Metadata } from "next";
-import { UnavailableIdentity } from "@/components/experience/unavailable-identity";
+import { AdminSignIn } from "@/components/admin/identity";
 
 export const metadata: Metadata = { title: "Sign in to Studio" };
 
 export default async function IdentityPage({
   searchParams,
 }: PageProps<"/studio/sign-in">) {
-  if (process.env.NODE_ENV === "development") {
+  if (
+    process.env.NODE_ENV === "development" &&
+    process.env.BLOGSY_ADMIN_ENABLED !== "1"
+  ) {
     const { IdentityForm } =
       await import("@/components/experience/identity-form");
     const { identityState } =
@@ -18,5 +21,5 @@ export default async function IdentityPage({
       />
     );
   }
-  return <UnavailableIdentity mode="studio" />;
+  return <AdminSignIn available={process.env.BLOGSY_ADMIN_ENABLED === "1"} />;
 }

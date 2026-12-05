@@ -18,6 +18,7 @@ const authSettings = loadAuthSettings(
   !!env.mongoUri,
 );
 process.env.BLOGSY_INTERNAL_PORT = String(env.port);
+process.env.BLOGSY_ADMIN_ENABLED = authSettings.totp ? "1" : "0";
 Object.assign(process.env, { NODE_ENV: dev ? "development" : "production" });
 // This process owns signal handling for both frameworks and the listener.
 process.env.NEXT_MANUAL_SIG_HANDLE = "true";

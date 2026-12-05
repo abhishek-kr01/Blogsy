@@ -1,15 +1,22 @@
 import { Bell, UserRound } from "lucide-react";
+import { StudioSignOut } from "@/components/admin/sign-out";
 import { Popover } from "@/components/ui/overlays";
 import { ShellLink } from "./navigation";
 
-export function AccountControls({ studio = false }: { studio?: boolean }) {
+export function AccountControls({
+  studio = false,
+  owner,
+}: {
+  studio?: boolean;
+  owner?: string;
+}) {
   return (
     <div className="flex shrink-0 items-center gap-2">
       <Popover label="Notifications" icon={<Bell aria-hidden="true" />}>
         <p className="ds-label">Notifications</p>
         {studio ? (
           <p className="ds-support mt-2">
-            Studio notifications are unavailable in this preview.
+            Studio notifications are unavailable.
           </p>
         ) : (
           <ShellLink href="/my-library/notifications">
@@ -22,10 +29,14 @@ export function AccountControls({ studio = false }: { studio?: boolean }) {
         icon={<UserRound aria-hidden="true" />}
       >
         <p className="ds-label">
-          {studio ? "Administrator account" : "Reader account"}
+          {owner ?? (studio ? "Administrator account" : "Reader account")}
         </p>
         <div className="mt-2 grid">
-          {studio ? (
+          {owner ? (
+            <ShellLink href="/studio/settings/security" prefetch={false}>
+              Owner account and security
+            </ShellLink>
+          ) : studio ? (
             <ShellLink href="/">View public website</ShellLink>
           ) : (
             <>
@@ -35,9 +46,13 @@ export function AccountControls({ studio = false }: { studio?: boolean }) {
               </ShellLink>
             </>
           )}
-          <span className="ds-support px-3 py-2">
-            Sign-out unavailable in this preview
-          </span>
+          {owner ? (
+            <StudioSignOut />
+          ) : (
+            <span className="ds-support px-3 py-2">
+              Sign-out unavailable in this preview
+            </span>
+          )}
         </div>
       </Popover>
     </div>
