@@ -98,11 +98,15 @@ Live Gemini verification remains open for release. It covers the selected model 
 
 **M7 is complete on `dev`.** The focused review confirmed the Studio overview, reader administration, aggregate analytics, publication settings, activity and job controls. It also corrected a race between Studio and worker reconciliation that could leave campaign status stale. The 155-test local suite and hosted Foundation CI passed. [Implementation commit](https://github.com/abhishek-kr01/Blogsy/commit/94d1e91c6d2e71da668ac8fd91c18c2052a12334) · [Hosted Foundation CI](https://github.com/abhishek-kr01/Blogsy/actions/runs/47576579063) · [Implementation record](technical/M7_IMPLEMENTATION.md)
 
+## M8 release readiness
+
+**Blogsy V2 local development and verification are approved and closed on `dev`. Release approval remains open.** The approved baseline passed 155 local regression tests, the production build and dependency audit. Local production-mode smoke, performance sampling, cold backup restoration and the tagged V1 rollback drill also passed. The root environment template and the [M8 release-readiness record](technical/M8_RELEASE_READINESS.md) document the results, hosting estimate, setup, rollback and outstanding owner checks. Live integrations are deferred until the owner configures isolated staging resources.
+
 ## Outstanding release verification
 
 - **Infrastructure and recovery.** Verify isolated Atlas and Render staging configuration, ingress, health, graceful shutdown and memory and egress sizing. Drill managed backup restoration, restore-safe account deletion, owner recovery, rollback and interrupted jobs without duplicate side effects.
 - **Identity and media.** Verify live Google sign-in, explicit account linking and recent proof. Exercise a physical authenticator and recovery codes. Verify scoped live R2 access, private previews, gated public derivatives and brand images, and withdrawal and cleanup.
 - **Resend and Gemini.** Verify sender-domain records, inbox delivery, signed webhook replay and failure outcomes, and one-click unsubscribe in supported inboxes. Verify a scoped Gemini key and selected model, structured and plain-text output, quota and timeout behavior, latency and billing.
-- **Privacy, accessibility and performance.** Approve legal, help and support copy, analytics disclosure and consent, and retention policies. Test manual assistive technology, native controls, Safari and physical mobile devices. Measure representative reading, publication and analytics workloads against the approved performance targets.
+- **Privacy, accessibility and performance.** Approve legal, help and support copy, analytics disclosure and consent, and retention policies. Test manual assistive technology, native controls, Safari and physical mobile devices. Recheck the WebKit skip-link and drawer tab order and sidebar focus behavior in real Safari. Measure representative reading, publication and analytics workloads against the approved performance targets.
 
-M8 and deployment remain pending approval.
+M8 release acceptance and deployment remain pending approval.
