@@ -638,7 +638,7 @@ Proposed initial rate limits subject to M0 tuning: login 5 failures/15 min per a
 | MongoDB | MONGODB_URI, MONGODB_DB |
 | Security | SESSION_DIGEST_KEY, CSRF_KEY, TOKEN_ENCRYPTION_KEY, TOTP_ENCRYPTION_KEY, RATE_LIMIT_KEY (versioned rotation strategy) |
 | Google | GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, GOOGLE_CALLBACK_URL |
-| R2 | R2_ACCOUNT_ID, R2_ENDPOINT, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, R2_PRIVATE_BUCKET |
+| R2 | Account ID, S3 endpoint, access key ID, secret access key, and private bucket name. See `.env.example` for variable names. |
 | Resend | RESEND_API_KEY, EMAIL_FROM, RESEND_WEBHOOK_SECRET, EMAIL_TRANSPORT, TEST_EMAIL_ALLOWLIST |
 | Gemini | GEMINI_API_KEY, GEMINI_MODEL, AI_DAILY_LIMIT, AI_TIMEOUT_MS |
 | Optional anti-abuse | TURNSTILE_SITE_KEY, TURNSTILE_SECRET_KEY |

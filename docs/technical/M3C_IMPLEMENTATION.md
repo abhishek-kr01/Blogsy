@@ -31,3 +31,5 @@ Live isolated R2, Render memory and outbound bandwidth, representative staging l
 ## Final review
 
 The review traced publish, live update and withdrawal through the transaction and the public read path. It checked the committed live reference gate, retained private references, administrator MFA and cache controls. The existing integration and browser results cover the autosave conflict, taxonomy and slug retention, and avatar request ordering. The review clarified the SDD withdrawal policy to distinguish visibility from private retention. Application code was unchanged during the final review, so the 138-test evidence still applies.
+
+The first hosted run stopped at a Gitleaks false positive on the SDD list of R2 environment variable names. The follow-up describes the settings and points to `.env.example` for the exact names. The secret scanner and its rules were preserved. [Initial hosted run](https://github.com/abhishek-kr01/Blogsy/actions/runs/47516719339)
