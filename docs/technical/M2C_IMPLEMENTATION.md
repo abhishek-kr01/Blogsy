@@ -1,6 +1,6 @@
 # M2C administrator security
 
-M2C implements the Studio owner identity on the approved `dev` baseline `56d98a853c92b6dcf88df48cc6c399bd90f028c9`. Closure requires implementation review and hosted Foundation CI.
+M2C implements the Studio owner identity on the approved `dev` baseline `56d98a853c92b6dcf88df48cc6c399bd90f028c9`. The final review and hosted Foundation CI passed. [Implementation commit](https://github.com/abhishek-kr01/Blogsy/commit/6689ceef2b22047ffbca591d66dc265b29555e59) · [Hosted Foundation CI](https://github.com/abhishek-kr01/Blogsy/actions/runs/47501803863)
 
 ## Provisioning and recovery
 
@@ -55,3 +55,7 @@ A synthetic production-mode smoke test verified application startup, health prob
 The previous Windows run left Playwright child processes listening after the assertions finished. Playwright uses forced process-tree cleanup on Windows and ignores the configured POSIX graceful shutdown signals. The final run exited normally with process management available. Independent graceful shutdown evidence comes from the production smoke test, which sent a console break, observed exit code zero and confirmed that the listener closed. [Playwright web server documentation](https://playwright.dev/docs/test-webserver)
 
 No live owner was provisioned. Track Atlas isolation and restore verification, Render ingress and memory sizing, live Resend and Google verification, physical authenticator setup, manual assistive technology and actual-device behavior for release. Automated accessibility scans cover selected states. M2C itself was exercised in Chromium.
+
+## Milestone acceptance
+
+Foundation CI passed clean installation, Gitleaks, dependency audit, formatting, ESLint, strict TypeScript, unit tests, isolated MongoDB replica-set integration, production build and Playwright. The PRD M2 exit condition and SDD section 19 are met. The reviewed M2A, M2B and M2C implementations cover reader and administrator identity, verification, recovery, role and ownership enforcement, sessions, Google OIDC and mandatory administrator MFA with negative tests. Release verification and future avatar and deletion integration remain with their approved milestones.
