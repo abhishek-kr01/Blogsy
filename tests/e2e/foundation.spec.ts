@@ -13,7 +13,7 @@ test("serves HTML, framework assets, an optimized local image and Express endpoi
   expect(html.headers()["x-request-id"]).toMatch(/^[\da-f-]{36}$/);
   expect(html.headers()["x-powered-by"]).toBeUndefined();
   const markup = await html.text();
-  expect(markup).toMatch(/<h1[^>]*>Blogsy<\/h1>/);
+  expect(markup).toMatch(/<h1[^>]*>Ideas worth putting into practice\.<\/h1>/);
   const scriptPath = markup.match(
     /<script src="(\/_next\/static\/[^"]+)"/,
   )?.[1];
