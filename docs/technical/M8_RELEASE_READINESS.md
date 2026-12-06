@@ -48,7 +48,7 @@ Chromium also measured five fresh browser contexts per page and profile against 
 
 These lab observations are within the approved LCP and CLS targets for the sampled pages. INP, field p75 and performance on the selected host remain unverified.
 
-## Environment and provisional hosting
+## Environment and hosting
 
 **Owner-approved Atlas database.** The owner deleted the old Blogsy database and approved reusing the existing Atlas cluster and the name `blogsy` for V2. Set `MONGODB_DB=blogsy` explicitly. The existing URI may omit its database path. An explicit path must match the selected database. Development on this target binds to loopback, production still requires HTTPS, and automated tests use a disposable `blogsy_v2_test` database.
 
@@ -56,7 +56,7 @@ The same Atlas cluster and database name in both environment files address the s
 
 Local integration checks on `.env` verified Atlas startup and transaction rollback, a uniquely named R2 test object through upload, byte-for-byte retrieval and deletion, Resend acceptance of one allowlisted test email, Gemini structured output, and the Google authorization redirect with PKCE. Owner MFA enrollment, interactive Google callback verification, inbox receipt, and Resend webhook delivery remain separate checks. These results do not establish production readiness.
 
-Use the root [.env.example](../../.env.example) for local development and the host’s secret settings for isolated staging and production. Use separate values and privileges per environment and keep secret files out of Git. Start with `npm ci && npm run build` and `npm start`. Use one Render service, one process and a nearby Atlas region. Configure `/health/ready` for traffic readiness and use `/health/live` to distinguish app liveness from dependency failure. Verify the proxy hop count, process shutdown margin and normalized delivery URLs on staging.
+Use the root [.env.example](../../.env.example) for local development and the host’s secret settings for isolated staging and production. Use separate values and privileges per environment and keep secret files out of Git. Start with `npm ci && npm run build` and `npm start`. Run Next.js, Express and the background job processor together in one Render Web Service near the existing Atlas cluster. Configure `/health/ready` for traffic readiness and use `/health/live` to distinguish app liveness from dependency failure. Verify the proxy hop count, process shutdown margin and normalized delivery URLs on staging.
 
 | Configuration            | Required setup                                                                                                                                                                                                                                                                                                                                                                                                             |
 | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -66,9 +66,32 @@ Use the root [.env.example](../../.env.example) for local development and the ho
 | Media                    | Supply `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `R2_PRIVATE_BUCKET` for a private, environment-scoped bucket. Keep `MEDIA_CONCURRENCY=1` initially. Verify provider timeout behavior before changing `MEDIA_PROVIDER_TIMEOUT_MS`.                                                                                                                                                                   |
 | Gemini and support       | Configure the approved `GEMINI_MODEL` with a scoped `GEMINI_API_KEY`. Confirm quotas against `AI_DAILY_LIMIT` and `AI_TIMEOUT_MS`. Fill `BLOGSY_SUPPORT_URL` only for a genuine owner-approved HTTPS contribution destination.                                                                                                                                                                                             |
 
-Start with Render Standard (1 CPU, 2 GB RAM, USD 25/month) and Atlas Flex (USD 8–30 per 30 days), subject to staged load and backup verification. The combined starting estimate is USD 33–55 before email, AI, storage overages, bandwidth and taxes. The local upload reached 390.1 MiB, which leaves limited margin on a 512 MB instance when rendering and jobs overlap. Atlas Flex provides daily snapshots with limited retention. If the approved recovery policy or measured storage/throughput exceeds Flex limits, price a dedicated tier. [Render pricing](https://render.com/pricing) · [Atlas Flex pricing](https://www.mongodb.com/docs/atlas/billing/atlas-flex-costs/) · [Atlas Flex limitations](https://www.mongodb.com/docs/atlas/reference/flex-limitations/) · [Atlas backup policy](https://www.mongodb.com/docs/atlas/backup/cloud-backup/flex-cluster-backup/)
-
 Estimate Resend using expected mail volume and daily dispatch size, R2 using stored bytes and Class A/B operations, and Gemini using the approved model and token volume. Track Render egress separately because the app serves public media derivatives. The Hobby workspace includes 5 GB/month and charges USD 0.15 per additional GB over the public internet. At the measured body sizes, 10,000 article responses each with one 960 px image would transfer about 0.80 GB before static assets, headers, compression and other traffic. [Resend pricing](https://resend.com/pricing) · [R2 pricing](https://developers.cloudflare.com/r2/pricing/) · [Gemini pricing](https://aistudio.google.com/docs/pricing) · [Render bandwidth](https://render.com/docs/outbound-bandwidth)
+
+## Render Free configuration
+
+Create this service only after explicit deployment approval. Leave automatic deploys off so a push or merge cannot release Blogsy.
+
+| Render field                 | Value                                                                     |
+| ---------------------------- | ------------------------------------------------------------------------- |
+| Name                         | `blogsy`                                                                  |
+| Service / runtime / instance | Web Service / Node / Free                                                 |
+| Repository and branch        | `abhishek-kr01/Blogsy`, `main`                                            |
+| Root directory               | Repository root (leave blank)                                             |
+| Node.js                      | `24.20.0` from the root `.nvmrc`                                          |
+| Build command                | `npx --yes npm@12.2.3 ci --include=dev && npx --yes npm@12.2.3 run build` |
+| Start command                | `npm start`                                                               |
+| Health check                 | `/health/ready`                                                           |
+| Auto-deploy                  | Off                                                                       |
+| Custom domain                | `blogsy.poddarji.com`                                                     |
+
+Set `APP_ENV=prod`, `APP_ORIGIN=https://blogsy.poddarji.com`, `MONGODB_DB=blogsy`, `LOG_LEVEL=info`, and `AUTH_MAIL_TRANSPORT=resend`. Let Render inject `PORT` (default `10000`). For direct Render ingress, start with `TRUST_PROXY_HOPS=1` and verify the actual forwarded address behavior before opening traffic. Set `NEXT_TELEMETRY_DISABLED=1` if desired. Use the Render environment settings for the remaining values in the table above. Keep `AUTH_TOKEN_KEY_ID` and `AUTH_TOTP_KEY_ID` paired with the corresponding encryption keys, `MEDIA_CONCURRENCY=1`, and the approved media and AI timeouts and usage limit. Store secrets directly in Render. A production `AUTH_MAIL_ALLOWLIST` does not constrain sends.
+
+When authorized to connect the domain, add a `blogsy` CNAME in the `poddarji.com` zone pointing to the actual Render service hostname, then verify the domain and TLS in Render. Register the exact Google callback `https://blogsy.poddarji.com/api/v1/auth/google/callback` and Resend webhook `https://blogsy.poddarji.com/api/v1/webhooks/resend`. Verify Atlas accepts connections from the service's documented outbound addresses. Free services lack interactive shell access. If owner bootstrap or recovery is needed, run the existing CLI from a secured local terminal with explicitly loaded production settings and confirm the target first.
+
+Free runtime provides 512 MB RAM and 0.1 CPU. The local workload peaked at 328.1 MiB RSS, and a 32-megapixel upload peaked at 390.1 MiB. These measurements leave limited headroom and do not establish that rendering, Sharp work and background jobs can overlap on Render Free. Verify those workloads, startup, health and shutdown on the actual instance before release. The build uses separate Starter pipeline compute with 2 CPU and 8 GB RAM. The existing Linux CI build passed, and a Render build still needs verification. Hobby includes 500 build minutes, and Free compute includes 750 instance hours across the workspace each month. Check remaining quotas and spending controls before creating the service. [Render compute plans](https://render.com/docs/compute-plans) · [Build pipeline](https://render.com/docs/build-pipeline)
+
+Render Free sleeps after 15 minutes without inbound traffic and typically takes about one minute to wake. Scheduled publication, newsletter processing, retries and cleanup pause while it sleeps and may run late after traffic wakes the process. Provider callbacks may time out during a cold start and require provider retry or reconciliation. Atlas and private R2 hold durable state. Local files and caches are ephemeral. [Render Free limits](https://render.com/docs/free) · [Custom domains](https://render.com/docs/custom-domains)
 
 ## Recovery and rollback
 
@@ -80,7 +103,7 @@ The cold-copy drill restored a stopped local MongoDB instance to a different dat
 
 ## Owner staging and release gates
 
-**Legacy Vercel pre-merge check.** The repository retains two V1 Vercel configurations that enable Git deployments from `main`. The backend configuration points to `server/server.js`, which exists at the V1 tag and is absent on V2. Before approving a merge into `main`, the owner must verify whether either V1 Vercel project is still linked to this repository and prevent the V2 merge from starting any legacy Git deployment. Preserve the currently served V1 deployments, aliases, configuration and data for rollback. V2 uses the separate Render release procedure. [Legacy frontend config](../../client/vercel.json) · [Legacy backend config](../../server/vercel.json)
+**Legacy Vercel cutover.** The Git connections for `blogsy` and `blogsy-server` were disconnected and verified in the Vercel dashboard before pushing the repository cleanup. Preserve the existing V1 deployments and domain settings for any separately authorized rollback. The V1 files remain accessible at `v1.0.0`.
 
 | Gate                                | Evidence still required                                                                                                                                                                                                                                                                                                                                       |
 | ----------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

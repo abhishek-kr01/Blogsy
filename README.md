@@ -1,6 +1,6 @@
 # Blogsy V2
 
-Blogsy is a personal publication with a reader space called My Library and an administrator workspace called Blogsy Studio. This checkout includes the M1 experience foundation and M2A reader accounts. Verified readers can access My Library. Studio access is reserved for the administrator authentication milestone.
+Blogsy is a personal publication with a reader space called My Library and an administrator workspace called Blogsy Studio. Verified readers can access My Library. Studio requires administrator MFA.
 
 ## Local setup
 
@@ -24,18 +24,18 @@ npm start
 
 Copy `.env.example` to `.env` in the repository root to override defaults. Stop the running server before changing ports. Set `APP_ORIGIN` to the corresponding scheme, host, and port without a trailing slash.
 
-| Environment                               | `APP_ENV`                 | Database             |
-| ----------------------------------------- | ------------------------- | -------------------- |
-| V1 production                             | Existing V1 configuration | Existing V1 database |
-| V2 development and local production build | `dev`                     | `blogsy_v2_dev`      |
-| V2 automated tests                        | `test`                    | `blogsy_v2_test`     |
-| V2 production                             | `prod`                    | `blogsy_v2_prod`     |
+| Environment                               | `APP_ENV`                 | Database                                 |
+| ----------------------------------------- | ------------------------- | ---------------------------------------- |
+| V1 production                             | Existing V1 configuration | Existing V1 database                     |
+| V2 development and local production build | `dev`                     | `blogsy` on loopback, or `blogsy_v2_dev` |
+| V2 automated tests                        | `test`                    | `blogsy_v2_test`                         |
+| V2 production                             | `prod`                    | `blogsy`                                 |
 
 Development and test can render without MongoDB. `GET /health/live` returns 200 while the process serves traffic. `GET /health/ready` returns 503 until the environment-matched database answers a ping and the identity indexes initialize. To enable reader authentication, use a replica set and include the environment database in `MONGODB_URI`. For example, a local development server can use `mongodb://127.0.0.1:27017/blogsy_v2_dev?replicaSet=blogsy_local`. Use a least-privilege database user per environment when configuring Atlas. Store provider credentials in local environment configuration or the hosting secret store.
 
 Generate separate authentication keys and choose the email transport using the [M2A setup instructions](docs/technical/M2A_IMPLEMENTATION.md#email-and-runtime-configuration). The default sink discards email. The local Mailpit option provides a browser inbox for verification and recovery links.
 
-A future Render service uses `npm ci && npm run build` and `npm start`, binds the injected `PORT`, and uses `/health/ready` for deploy health checks. Set `APP_ENV=prod`, `MONGODB_URI`, `MONGODB_DB=blogsy_v2_prod`, and the canonical HTTPS `APP_ORIGIN`. Configure `TRUST_PROXY_HOPS` after verifying the ingress topology.
+V2 is prepared for a single Render Free Web Service. See the [Render setup and release gates](docs/technical/M8_RELEASE_READINESS.md#render-free-configuration) for commands, environment settings, cold starts and shared-database precautions.
 
 ## Commands
 
@@ -63,4 +63,4 @@ Install the browser once with `npm exec -- playwright install chromium`. Use a f
 - `server/tests/` and `tests/e2e/` cover runtime configuration, HTTP behavior, and the frontend integration.
 - `docs/` contains the six supplied specifications and the status, decisions, and verification records.
 
-The [project status](docs/PROJECT_STATUS.md), [decision log](docs/technical/DECISION_LOG.md), and [verification record](docs/technical/FOUNDATION_VERIFICATION.md) track the foundation. The annotated local tag `v1.0.0` points to the V1 `main` baseline.
+The [project status](docs/PROJECT_STATUS.md), [decision log](docs/technical/DECISION_LOG.md), and [verification record](docs/technical/FOUNDATION_VERIFICATION.md) track the project. The annotated tag `v1.0.0` points to the original V1 baseline.
