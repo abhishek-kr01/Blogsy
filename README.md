@@ -1,183 +1,66 @@
-## 📝 Blogsy – AI-Powered Blogging Platform
+# Blogsy V2
 
-**Blogsy** is a modern, full-stack blogging application built using the **MERN stack**. It enables admins to create, manage, and publish blog content efficiently with the help of an integrated AI content generator powered by Gemini. Users can browse categorized blogs, search content, and interact via comments — all in a clean, responsive UI.
+Blogsy is a personal publication with a reader space called My Library and an administrator workspace called Blogsy Studio. Verified readers can access My Library. Studio requires administrator MFA.
 
----
+## Local setup
 
-## 🚀 Features
+Use Node.js 24.20.0 and npm 12.2.3 from the repository root.
 
-### ✅ User-Side
-
-- Browse all published blogs
-- View detailed blog posts
-- Search blog content by title
-- Explore blogs by category
-- Read AI-generated articles
-
-### 🔐 Admin Panel
-
-- Admin login authentication
-- Add new blogs with Quill editor
-- Auto-generate content using Gemini API
-- Upload blog thumbnail via ImageKit
-- View dashboard analytics
-- Moderate and approve/delete comments
-- Toggle publish status of any blog
-
----
-
-## 🛠 Tech Stack
-
-| Area         | Technology                              |
-| ------------ | --------------------------------------- |
-| Frontend     | React.js, Tailwind CSS, Vite            |
-| Backend      | Node.js, Express.js                     |
-| Database     | MongoDB (with Mongoose)                 |
-| AI Support   | Gemini API (Google AI)                  |
-| Auth         | JWT-based middleware                    |
-| File Upload  | ImageKit + Multer                       |
-| Editor       | Quill.js (Rich Text Editor)             |
-| State Mgmt   | React Context                           |
-| Notification | react-hot-toast                         |
-| Deployment   | Vercel (Client) & Render/Other (Server) |
-
----
-
-## 📂 Folder Structure
-
-```
-
-BLOGSY/
-├── client/                # React Frontend
-│   ├── public/
-│   ├── src/
-│   │   ├── assets/
-│   │   ├── components/
-│   │   │   └── admin/
-│   │   ├── context/
-│   │   ├── pages/
-│   │   │   └── admin/
-│   │   ├── App.jsx
-│   │   └── main.jsx
-│   └── .env
-│
-├── server/                # Express Backend
-│   ├── configs/           # DB, Gemini, ImageKit configs
-│   ├── controllers/       # Logic handlers
-│   ├── middleware/        # Auth & Multer
-│   ├── models/            # Blog & Comment schemas
-│   ├── routes/            # blogRoutes & adminRoutes
-│   ├── server.js
-│   └── .env
-└── README.md
-
-```
-
----
-
-## ⚙️ Setup Instructions
-
-### 1️⃣ Clone the Repository
-
-```bash
-git clone https://github.com/abhishek-kr01/Blogsy.git
-cd blogsy
-```
-
----
-
-### 2️⃣ Set Up Backend
-
-```bash
-cd server
-npm install
-```
-
-#### Create `server/.env` file:
-
-```env
-MONGODB_URI=your_mongodb_connection_string
-
-# ImageKit (for blog thumbnails)
-IMAGEKIT_PUBLIC_KEY=your_imagekit_public_key
-IMAGEKIT_PRIVATE_KEY=your_imagekit_private_key
-IMAGEKIT_URL_ENDPOINT=your_imagekit_endpoint
-
-# Gemini API
-GEMINI_API_KEY=your_gemini_api_key
-```
-
-#### Run the backend:
-
-```bash
+```sh
+npm ci
 npm run dev
 ```
 
----
+Open [Blogsy locally](http://localhost:3000/). One HTTP listener serves both pages and operational endpoints. Frontend edits use Next.js Fast Refresh. The Node watcher restarts the development process for backend source changes. Restart `npm run dev` after modifying shared contracts or a compiled server query used by the frontend.
 
-### 3️⃣ Set Up Frontend
+To check the production build locally:
 
-```bash
-cd ../client
-npm install
+```sh
+npm run build
+npm start
 ```
 
-#### Create `client/.env` file:
+## Environment
 
-```env
-VITE_BASE_URL=http://localhost:5000
-```
+Copy `.env.example` to `.env` in the repository root to override defaults. Stop the running server before changing ports. Set `APP_ORIGIN` to the corresponding scheme, host, and port without a trailing slash.
 
-#### Run the frontend:
+| Environment                               | `APP_ENV`                 | Database                                 |
+| ----------------------------------------- | ------------------------- | ---------------------------------------- |
+| V1 production                             | Existing V1 configuration | Existing V1 database                     |
+| V2 development and local production build | `dev`                     | `blogsy` on loopback, or `blogsy_v2_dev` |
+| V2 automated tests                        | `test`                    | `blogsy_v2_test`                         |
+| V2 production                             | `prod`                    | `blogsy`                                 |
 
-```bash
-npm run dev
-```
+Development and test can render without MongoDB. `GET /health/live` returns 200 while the process serves traffic. `GET /health/ready` returns 503 until the environment-matched database answers a ping and the identity indexes initialize. To enable reader authentication, use a replica set and include the environment database in `MONGODB_URI`. For example, a local development server can use `mongodb://127.0.0.1:27017/blogsy_v2_dev?replicaSet=blogsy_local`. Use a least-privilege database user per environment when configuring Atlas. Store provider credentials in local environment configuration or the hosting secret store.
 
----
+Generate separate authentication keys and choose the email transport using the [M2A setup instructions](docs/technical/M2A_IMPLEMENTATION.md#email-and-runtime-configuration). The default sink discards email. The local Mailpit option provides a browser inbox for verification and recovery links.
 
-## 🔑 Admin Panel Access
+V2 is prepared for a single Render Free Web Service. See the [Render setup and release gates](docs/technical/M8_RELEASE_READINESS.md#render-free-configuration) for commands, environment settings, cold starts and shared-database precautions.
 
-- Visit: `http://localhost:5173/admin`
-- Login credentials are verified using the `/api/admin/login` route.
-- Authenticated routes are protected using JWT.
+## Commands
 
----
+| Command                    | Purpose                                                                |
+| -------------------------- | ---------------------------------------------------------------------- |
+| `npm ci`                   | Install the three workspaces from the root lockfile                    |
+| `npm run dev`              | Start the development server                                           |
+| `npm run build`            | Compile shared contracts and the backend, then build Next.js           |
+| `npm start`                | Start the compiled custom server after building                        |
+| `npm run lint`             | Run ESLint                                                             |
+| `npm run format`           | Format foundation files with Prettier                                  |
+| `npm run format:check`     | Verify formatting                                                      |
+| `npm run typecheck`        | Generate Next.js route types and check all workspaces and test tooling |
+| `npm run test:unit`        | Check runtime configuration and database isolation                     |
+| `npm run test:integration` | Exercise Express, identity transactions, and MongoDB failure handling  |
+| `npm run test:e2e`         | Exercise the production server in Chromium after a build               |
 
-## 🧠 AI Blog Generation
+Install the browser once with `npm exec -- playwright install chromium`. Use a fresh loopback MongoDB replica set and set `BLOGSY_TEST_MONGODB_URI` to a URI such as `mongodb://127.0.0.1:27017/blogsy_v2_test?replicaSet=blogsy_local` for integration tests and the full browser suite. The browser tests use ports 4173–4175 and a fake local inbox on port 8025. GitHub Actions starts a disposable replica set.
 
-- Click "Generate with AI" in the blog editor.
-- It uses your `GEMINI_API_KEY` to fetch content ideas and text.
-- Output is injected directly into the Quill editor.
+## Architecture
 
----
+- `client/` contains the Next.js App Router, route groups, theme tokens, and a shadcn-compatible component foundation.
+- `server/` contains the Express application and Node.js entry point. Express owns `/api/v1` and health endpoints, then delegates to Next.js on the same listener.
+- `shared/` publishes environment-independent response types, Zod schemas, and constants.
+- `server/tests/` and `tests/e2e/` cover runtime configuration, HTTP behavior, and the frontend integration.
+- `docs/` contains the six supplied specifications and the status, decisions, and verification records.
 
-## 💾 API Routes Overview
-
-### Blog Routes (`/api/blog`)
-
-- `POST /add` – Add a new blog (with image)
-- `GET /all` – Fetch all published blogs
-- `GET /:blogId` – Fetch single blog by ID
-- `POST /add-comment` – Add comment
-- `POST /comments` – Get comments
-- `POST /toggle-publish` – Publish/unpublish a blog
-- `POST /generate` – Generate content using AI
-
-### Admin Routes (`/api/admin`)
-
-- `POST /login` – Admin login
-- `GET /blogs` – Get all blogs (admin view)
-- `GET /comments` – Get all comments
-- `POST /approve-comment` – Approve comment
-- `POST /delete-comment` – Delete comment
-- `GET /dashboard` – Get blog & comment stats
-
----
-
-## 🙋‍♂️ Author
-
-Built with ❤️ by **Abhishek Kumar**
-
-- 🔗 [LinkedIn](https://www.linkedin.com/in/abhishek-kumar-6202249339ak/)
-- 🔗 [GitHub](https://github.com/abhishek-kr01)
+The [project status](docs/PROJECT_STATUS.md), [decision log](docs/technical/DECISION_LOG.md), and [verification record](docs/technical/FOUNDATION_VERIFICATION.md) track the project. The annotated tag `v1.0.0` points to the original V1 baseline.

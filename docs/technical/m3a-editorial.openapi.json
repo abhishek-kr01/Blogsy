@@ -1,0 +1,1498 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "Blogsy V2 private editorial API", "version": "M3A" },
+  "servers": [{ "url": "/api/v1" }],
+  "security": [{ "StudioSession": [] }],
+  "paths": {
+    "/admin/articles": {
+      "get": {
+        "summary": "List owned articles and draft metadata",
+        "security": [{ "StudioSession": [] }],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": { "type": "string", "maxLength": 120 }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 1000 }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 100 }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "all",
+                "draft",
+                "published",
+                "scheduled",
+                "archived",
+                "trashed"
+              ]
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "schema": { "enum": ["updated", "created", "title"] }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Private no-store response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "const": true },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": { "type": "string" },
+                              "title": { "type": "string" },
+                              "slug": { "type": "string" },
+                              "status": {
+                                "enum": [
+                                  "draft",
+                                  "published",
+                                  "scheduled",
+                                  "archived",
+                                  "trashed"
+                                ]
+                              },
+                              "draftVersion": {
+                                "type": "integer",
+                                "minimum": 1
+                              },
+                              "updatedAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "category": { "type": ["string", "null"] },
+                              "series": { "type": ["string", "null"] }
+                            },
+                            "required": [
+                              "id",
+                              "title",
+                              "slug",
+                              "status",
+                              "draftVersion",
+                              "updatedAt",
+                              "category",
+                              "series"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "total": { "type": "integer", "minimum": 0 },
+                        "page": { "type": "integer", "minimum": 1 },
+                        "limit": { "type": "integer", "minimum": 1 }
+                      },
+                      "required": ["items", "total", "page", "limit"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["success", "data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Blogsy error envelope. Validation and unsupported content return 422, stale versions and constraint conflicts return 409."
+          }
+        }
+      },
+      "post": {
+        "summary": "Create an empty private draft",
+        "security": [{ "StudioSession": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/Csrf" }],
+        "responses": {
+          "201": {
+            "description": "Private no-store response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "const": true },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": { "type": "string" },
+                        "draftVersion": { "type": "integer", "minimum": 1 },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "draft": {
+                          "type": "object",
+                          "properties": {
+                            "schemaVersion": { "const": 1 },
+                            "title": { "type": "string", "maxLength": 200 },
+                            "subtitle": { "type": "string", "maxLength": 220 },
+                            "excerpt": { "type": "string", "maxLength": 600 },
+                            "slug": {
+                              "type": "string",
+                              "maxLength": 100,
+                              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                            },
+                            "editorJson": {
+                              "type": "object",
+                              "description": "Validated schema v1 Tiptap document. Maximum 512 KiB as JSON."
+                            },
+                            "categoryId": { "type": ["string", "null"] },
+                            "tagIds": {
+                              "type": "array",
+                              "maxItems": 20,
+                              "uniqueItems": true,
+                              "items": { "type": "string" }
+                            },
+                            "seriesId": { "type": ["string", "null"] },
+                            "seo": {
+                              "type": "object",
+                              "properties": {
+                                "title": { "type": "string", "maxLength": 120 },
+                                "description": {
+                                  "type": "string",
+                                  "maxLength": 320
+                                }
+                              },
+                              "required": ["title", "description"],
+                              "additionalProperties": false
+                            },
+                            "commentsEnabled": { "type": "boolean" },
+                            "featured": { "type": "boolean" }
+                          },
+                          "required": [
+                            "schemaVersion",
+                            "title",
+                            "subtitle",
+                            "excerpt",
+                            "slug",
+                            "editorJson",
+                            "categoryId",
+                            "tagIds",
+                            "seriesId",
+                            "seo",
+                            "commentsEnabled",
+                            "featured"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": ["id", "draftVersion", "updatedAt", "draft"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["success", "data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Blogsy error envelope. Validation and unsupported content return 422, stale versions and constraint conflicts return 409."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/articles/{id}": {
+      "get": {
+        "summary": "Read the owned working draft",
+        "security": [{ "StudioSession": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[a-f0-9]{24}$" }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Private no-store response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "const": true },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": { "type": "string" },
+                        "draftVersion": { "type": "integer", "minimum": 1 },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "draft": {
+                          "type": "object",
+                          "properties": {
+                            "schemaVersion": { "const": 1 },
+                            "title": { "type": "string", "maxLength": 200 },
+                            "subtitle": { "type": "string", "maxLength": 220 },
+                            "excerpt": { "type": "string", "maxLength": 600 },
+                            "slug": {
+                              "type": "string",
+                              "maxLength": 100,
+                              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                            },
+                            "editorJson": {
+                              "type": "object",
+                              "description": "Validated schema v1 Tiptap document. Maximum 512 KiB as JSON."
+                            },
+                            "categoryId": { "type": ["string", "null"] },
+                            "tagIds": {
+                              "type": "array",
+                              "maxItems": 20,
+                              "uniqueItems": true,
+                              "items": { "type": "string" }
+                            },
+                            "seriesId": { "type": ["string", "null"] },
+                            "seo": {
+                              "type": "object",
+                              "properties": {
+                                "title": { "type": "string", "maxLength": 120 },
+                                "description": {
+                                  "type": "string",
+                                  "maxLength": 320
+                                }
+                              },
+                              "required": ["title", "description"],
+                              "additionalProperties": false
+                            },
+                            "commentsEnabled": { "type": "boolean" },
+                            "featured": { "type": "boolean" }
+                          },
+                          "required": [
+                            "schemaVersion",
+                            "title",
+                            "subtitle",
+                            "excerpt",
+                            "slug",
+                            "editorJson",
+                            "categoryId",
+                            "tagIds",
+                            "seriesId",
+                            "seo",
+                            "commentsEnabled",
+                            "featured"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": ["id", "draftVersion", "updatedAt", "draft"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["success", "data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Blogsy error envelope. Validation and unsupported content return 422, stale versions and constraint conflicts return 409."
+          }
+        }
+      },
+      "patch": {
+        "summary": "Save the working draft using compare-and-set",
+        "security": [{ "StudioSession": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[a-f0-9]{24}$" }
+          },
+          { "$ref": "#/components/parameters/Csrf" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Private no-store response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "const": true },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": { "type": "string" },
+                        "draftVersion": { "type": "integer", "minimum": 1 },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "draft": {
+                          "type": "object",
+                          "properties": {
+                            "schemaVersion": { "const": 1 },
+                            "title": { "type": "string", "maxLength": 200 },
+                            "subtitle": { "type": "string", "maxLength": 220 },
+                            "excerpt": { "type": "string", "maxLength": 600 },
+                            "slug": {
+                              "type": "string",
+                              "maxLength": 100,
+                              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                            },
+                            "editorJson": {
+                              "type": "object",
+                              "description": "Validated schema v1 Tiptap document. Maximum 512 KiB as JSON."
+                            },
+                            "categoryId": { "type": ["string", "null"] },
+                            "tagIds": {
+                              "type": "array",
+                              "maxItems": 20,
+                              "uniqueItems": true,
+                              "items": { "type": "string" }
+                            },
+                            "seriesId": { "type": ["string", "null"] },
+                            "seo": {
+                              "type": "object",
+                              "properties": {
+                                "title": { "type": "string", "maxLength": 120 },
+                                "description": {
+                                  "type": "string",
+                                  "maxLength": 320
+                                }
+                              },
+                              "required": ["title", "description"],
+                              "additionalProperties": false
+                            },
+                            "commentsEnabled": { "type": "boolean" },
+                            "featured": { "type": "boolean" }
+                          },
+                          "required": [
+                            "schemaVersion",
+                            "title",
+                            "subtitle",
+                            "excerpt",
+                            "slug",
+                            "editorJson",
+                            "categoryId",
+                            "tagIds",
+                            "seriesId",
+                            "seo",
+                            "commentsEnabled",
+                            "featured"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": ["id", "draftVersion", "updatedAt", "draft"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["success", "data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Blogsy error envelope. Validation and unsupported content return 422, stale versions and constraint conflicts return 409."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expectedDraftVersion": { "type": "integer", "minimum": 1 },
+                  "draft": {
+                    "type": "object",
+                    "properties": {
+                      "schemaVersion": { "const": 1 },
+                      "title": { "type": "string", "maxLength": 200 },
+                      "subtitle": { "type": "string", "maxLength": 220 },
+                      "excerpt": { "type": "string", "maxLength": 600 },
+                      "slug": {
+                        "type": "string",
+                        "maxLength": 100,
+                        "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                      },
+                      "editorJson": {
+                        "type": "object",
+                        "description": "Validated schema v1 Tiptap document. Maximum 512 KiB as JSON."
+                      },
+                      "categoryId": { "type": ["string", "null"] },
+                      "tagIds": {
+                        "type": "array",
+                        "maxItems": 20,
+                        "uniqueItems": true,
+                        "items": { "type": "string" }
+                      },
+                      "seriesId": { "type": ["string", "null"] },
+                      "seo": {
+                        "type": "object",
+                        "properties": {
+                          "title": { "type": "string", "maxLength": 120 },
+                          "description": { "type": "string", "maxLength": 320 }
+                        },
+                        "required": ["title", "description"],
+                        "additionalProperties": false
+                      },
+                      "commentsEnabled": { "type": "boolean" },
+                      "featured": { "type": "boolean" }
+                    },
+                    "required": [
+                      "schemaVersion",
+                      "title",
+                      "subtitle",
+                      "excerpt",
+                      "slug",
+                      "editorJson",
+                      "categoryId",
+                      "tagIds",
+                      "seriesId",
+                      "seo",
+                      "commentsEnabled",
+                      "featured"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": ["expectedDraftVersion", "draft"],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/articles/{id}/duplicate": {
+      "post": {
+        "summary": "Create an independent private copy",
+        "security": [{ "StudioSession": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[a-f0-9]{24}$" }
+          },
+          { "$ref": "#/components/parameters/Csrf" }
+        ],
+        "responses": {
+          "201": {
+            "description": "Private no-store response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "const": true },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": { "type": "string" },
+                        "draftVersion": { "type": "integer", "minimum": 1 },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "draft": {
+                          "type": "object",
+                          "properties": {
+                            "schemaVersion": { "const": 1 },
+                            "title": { "type": "string", "maxLength": 200 },
+                            "subtitle": { "type": "string", "maxLength": 220 },
+                            "excerpt": { "type": "string", "maxLength": 600 },
+                            "slug": {
+                              "type": "string",
+                              "maxLength": 100,
+                              "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                            },
+                            "editorJson": {
+                              "type": "object",
+                              "description": "Validated schema v1 Tiptap document. Maximum 512 KiB as JSON."
+                            },
+                            "categoryId": { "type": ["string", "null"] },
+                            "tagIds": {
+                              "type": "array",
+                              "maxItems": 20,
+                              "uniqueItems": true,
+                              "items": { "type": "string" }
+                            },
+                            "seriesId": { "type": ["string", "null"] },
+                            "seo": {
+                              "type": "object",
+                              "properties": {
+                                "title": { "type": "string", "maxLength": 120 },
+                                "description": {
+                                  "type": "string",
+                                  "maxLength": 320
+                                }
+                              },
+                              "required": ["title", "description"],
+                              "additionalProperties": false
+                            },
+                            "commentsEnabled": { "type": "boolean" },
+                            "featured": { "type": "boolean" }
+                          },
+                          "required": [
+                            "schemaVersion",
+                            "title",
+                            "subtitle",
+                            "excerpt",
+                            "slug",
+                            "editorJson",
+                            "categoryId",
+                            "tagIds",
+                            "seriesId",
+                            "seo",
+                            "commentsEnabled",
+                            "featured"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": ["id", "draftVersion", "updatedAt", "draft"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["success", "data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Blogsy error envelope. Validation and unsupported content return 422, stale versions and constraint conflicts return 409."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/articles/{id}/checkpoint": {
+      "post": {
+        "summary": "Store an immutable checkpoint if draft content changed",
+        "security": [{ "StudioSession": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[a-f0-9]{24}$" }
+          },
+          { "$ref": "#/components/parameters/Csrf" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Private no-store response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "const": true },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "revisionNo": { "type": "integer", "minimum": 1 },
+                        "created": { "type": "boolean" }
+                      },
+                      "required": ["revisionNo", "created"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["success", "data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Private no-store response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "const": true },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "revisionNo": { "type": "integer", "minimum": 1 },
+                        "created": { "type": "boolean" }
+                      },
+                      "required": ["revisionNo", "created"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["success", "data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Blogsy error envelope. Validation and unsupported content return 422, stale versions and constraint conflicts return 409."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expectedDraftVersion": { "type": "integer", "minimum": 1 }
+                },
+                "required": ["expectedDraftVersion"],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/categories": {
+      "get": {
+        "summary": "List categories",
+        "security": [{ "StudioSession": [] }],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": { "type": "string", "maxLength": 120 }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 1000 }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 100 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Private no-store response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "const": true },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": { "type": "string" },
+                              "name": { "type": "string", "maxLength": 100 },
+                              "slug": {
+                                "type": "string",
+                                "maxLength": 100,
+                                "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                              },
+                              "description": {
+                                "type": "string",
+                                "maxLength": 600
+                              },
+                              "active": { "type": "boolean" }
+                            },
+                            "required": [
+                              "id",
+                              "name",
+                              "slug",
+                              "description",
+                              "active"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "total": { "type": "integer", "minimum": 0 },
+                        "page": { "type": "integer", "minimum": 1 },
+                        "limit": { "type": "integer", "minimum": 1 }
+                      },
+                      "required": ["items", "total", "page", "limit"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["success", "data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Blogsy error envelope. Validation and unsupported content return 422, stale versions and constraint conflicts return 409."
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a taxonomy entry",
+        "security": [{ "StudioSession": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/Csrf" }],
+        "responses": {
+          "201": {
+            "description": "Private no-store response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "const": true },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": { "type": "string" },
+                        "name": { "type": "string", "maxLength": 100 },
+                        "slug": {
+                          "type": "string",
+                          "maxLength": 100,
+                          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                        },
+                        "description": { "type": "string", "maxLength": 600 },
+                        "active": { "type": "boolean" }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "slug",
+                        "description",
+                        "active"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["success", "data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Blogsy error envelope. Validation and unsupported content return 422, stale versions and constraint conflicts return 409."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string", "maxLength": 100 },
+                  "slug": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                  },
+                  "description": { "type": "string", "maxLength": 600 },
+                  "active": { "type": "boolean" }
+                },
+                "required": ["name", "slug"],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/categories/{id}": {
+      "patch": {
+        "summary": "Update a taxonomy entry",
+        "security": [{ "StudioSession": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[a-f0-9]{24}$" }
+          },
+          { "$ref": "#/components/parameters/Csrf" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Private no-store response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "const": true },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": { "type": "string" },
+                        "name": { "type": "string", "maxLength": 100 },
+                        "slug": {
+                          "type": "string",
+                          "maxLength": 100,
+                          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                        },
+                        "description": { "type": "string", "maxLength": 600 },
+                        "active": { "type": "boolean" }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "slug",
+                        "description",
+                        "active"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["success", "data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Blogsy error envelope. Validation and unsupported content return 422, stale versions and constraint conflicts return 409."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string", "maxLength": 100 },
+                  "slug": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                  },
+                  "description": { "type": "string", "maxLength": 600 },
+                  "active": { "type": "boolean" }
+                },
+                "required": ["name", "slug"],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete an unreferenced taxonomy entry",
+        "security": [{ "StudioSession": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[a-f0-9]{24}$" }
+          },
+          { "$ref": "#/components/parameters/Csrf" }
+        ],
+        "responses": {
+          "204": { "description": "Deleted" },
+          "default": {
+            "description": "Blogsy error envelope. Validation and unsupported content return 422, stale versions and constraint conflicts return 409."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/tags": {
+      "get": {
+        "summary": "List tags",
+        "security": [{ "StudioSession": [] }],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": { "type": "string", "maxLength": 120 }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 1000 }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 100 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Private no-store response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "const": true },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": { "type": "string" },
+                              "name": { "type": "string", "maxLength": 100 },
+                              "slug": {
+                                "type": "string",
+                                "maxLength": 100,
+                                "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                              },
+                              "description": {
+                                "type": "string",
+                                "maxLength": 600
+                              },
+                              "active": { "type": "boolean" }
+                            },
+                            "required": [
+                              "id",
+                              "name",
+                              "slug",
+                              "description",
+                              "active"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "total": { "type": "integer", "minimum": 0 },
+                        "page": { "type": "integer", "minimum": 1 },
+                        "limit": { "type": "integer", "minimum": 1 }
+                      },
+                      "required": ["items", "total", "page", "limit"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["success", "data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Blogsy error envelope. Validation and unsupported content return 422, stale versions and constraint conflicts return 409."
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a taxonomy entry",
+        "security": [{ "StudioSession": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/Csrf" }],
+        "responses": {
+          "201": {
+            "description": "Private no-store response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "const": true },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": { "type": "string" },
+                        "name": { "type": "string", "maxLength": 100 },
+                        "slug": {
+                          "type": "string",
+                          "maxLength": 100,
+                          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                        },
+                        "description": { "type": "string", "maxLength": 600 },
+                        "active": { "type": "boolean" }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "slug",
+                        "description",
+                        "active"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["success", "data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Blogsy error envelope. Validation and unsupported content return 422, stale versions and constraint conflicts return 409."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string", "maxLength": 100 },
+                  "slug": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                  },
+                  "description": { "type": "string", "maxLength": 600 },
+                  "active": { "type": "boolean" }
+                },
+                "required": ["name", "slug"],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/tags/{id}": {
+      "patch": {
+        "summary": "Update a taxonomy entry",
+        "security": [{ "StudioSession": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[a-f0-9]{24}$" }
+          },
+          { "$ref": "#/components/parameters/Csrf" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Private no-store response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "const": true },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": { "type": "string" },
+                        "name": { "type": "string", "maxLength": 100 },
+                        "slug": {
+                          "type": "string",
+                          "maxLength": 100,
+                          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                        },
+                        "description": { "type": "string", "maxLength": 600 },
+                        "active": { "type": "boolean" }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "slug",
+                        "description",
+                        "active"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["success", "data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Blogsy error envelope. Validation and unsupported content return 422, stale versions and constraint conflicts return 409."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string", "maxLength": 100 },
+                  "slug": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                  },
+                  "description": { "type": "string", "maxLength": 600 },
+                  "active": { "type": "boolean" }
+                },
+                "required": ["name", "slug"],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete an unreferenced taxonomy entry",
+        "security": [{ "StudioSession": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[a-f0-9]{24}$" }
+          },
+          { "$ref": "#/components/parameters/Csrf" }
+        ],
+        "responses": {
+          "204": { "description": "Deleted" },
+          "default": {
+            "description": "Blogsy error envelope. Validation and unsupported content return 422, stale versions and constraint conflicts return 409."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/series": {
+      "get": {
+        "summary": "List series",
+        "security": [{ "StudioSession": [] }],
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "schema": { "type": "string", "maxLength": 120 }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 1000 }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 100 }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Private no-store response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "const": true },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": { "type": "string" },
+                              "name": { "type": "string", "maxLength": 100 },
+                              "slug": {
+                                "type": "string",
+                                "maxLength": 100,
+                                "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                              },
+                              "description": {
+                                "type": "string",
+                                "maxLength": 600
+                              },
+                              "active": { "type": "boolean" }
+                            },
+                            "required": [
+                              "id",
+                              "name",
+                              "slug",
+                              "description",
+                              "active"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "total": { "type": "integer", "minimum": 0 },
+                        "page": { "type": "integer", "minimum": 1 },
+                        "limit": { "type": "integer", "minimum": 1 }
+                      },
+                      "required": ["items", "total", "page", "limit"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["success", "data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Blogsy error envelope. Validation and unsupported content return 422, stale versions and constraint conflicts return 409."
+          }
+        }
+      },
+      "post": {
+        "summary": "Create a taxonomy entry",
+        "security": [{ "StudioSession": [] }],
+        "parameters": [{ "$ref": "#/components/parameters/Csrf" }],
+        "responses": {
+          "201": {
+            "description": "Private no-store response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "const": true },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": { "type": "string" },
+                        "name": { "type": "string", "maxLength": 100 },
+                        "slug": {
+                          "type": "string",
+                          "maxLength": 100,
+                          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                        },
+                        "description": { "type": "string", "maxLength": 600 },
+                        "active": { "type": "boolean" }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "slug",
+                        "description",
+                        "active"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["success", "data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Blogsy error envelope. Validation and unsupported content return 422, stale versions and constraint conflicts return 409."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string", "maxLength": 100 },
+                  "slug": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                  },
+                  "description": { "type": "string", "maxLength": 600 },
+                  "active": { "type": "boolean" }
+                },
+                "required": ["name", "slug"],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/series/{id}": {
+      "patch": {
+        "summary": "Update a taxonomy entry",
+        "security": [{ "StudioSession": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[a-f0-9]{24}$" }
+          },
+          { "$ref": "#/components/parameters/Csrf" }
+        ],
+        "responses": {
+          "200": {
+            "description": "Private no-store response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "const": true },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": { "type": "string" },
+                        "name": { "type": "string", "maxLength": 100 },
+                        "slug": {
+                          "type": "string",
+                          "maxLength": 100,
+                          "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                        },
+                        "description": { "type": "string", "maxLength": 600 },
+                        "active": { "type": "boolean" }
+                      },
+                      "required": [
+                        "id",
+                        "name",
+                        "slug",
+                        "description",
+                        "active"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["success", "data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Blogsy error envelope. Validation and unsupported content return 422, stale versions and constraint conflicts return 409."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "name": { "type": "string", "maxLength": 100 },
+                  "slug": {
+                    "type": "string",
+                    "maxLength": 100,
+                    "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$"
+                  },
+                  "description": { "type": "string", "maxLength": 600 },
+                  "active": { "type": "boolean" }
+                },
+                "required": ["name", "slug"],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Delete an unreferenced taxonomy entry",
+        "security": [{ "StudioSession": [] }],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[a-f0-9]{24}$" }
+          },
+          { "$ref": "#/components/parameters/Csrf" }
+        ],
+        "responses": {
+          "204": { "description": "Deleted" },
+          "default": {
+            "description": "Blogsy error envelope. Validation and unsupported content return 422, stale versions and constraint conflicts return 409."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "StudioSession": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-blogsy_session",
+        "description": "Active owner session with full MFA. Local installations use blogsy_session_local."
+      }
+    },
+    "parameters": {
+      "Csrf": {
+        "name": "X-CSRF-Token",
+        "in": "header",
+        "required": true,
+        "schema": { "type": "string" },
+        "description": "Read from GET /auth/csrf and send the canonical Origin."
+      }
+    }
+  }
+}

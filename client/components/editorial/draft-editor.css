@@ -1,0 +1,65 @@
+.draft-prose .tableWrapper,
+.draft-prose pre {
+  max-inline-size: 100%;
+  overflow-x: auto;
+}
+
+.draft-prose table {
+  display: block;
+  max-inline-size: 100%;
+  overflow-x: auto;
+  border-collapse: collapse;
+}
+
+.draft-prose :is(th, td) {
+  min-inline-size: 7rem;
+  border: 1px solid var(--border);
+  padding: 0.45rem 0.6rem;
+  text-align: start;
+}
+
+.draft-prose th {
+  background: var(--muted);
+}
+
+.draft-prose pre {
+  padding: 0.8rem;
+  border-radius: var(--radius);
+  background: var(--muted);
+}
+
+.draft-prose :is([data-callout], .article-callout) {
+  border-inline-start: 0.2rem solid var(--primary);
+  padding: 0.5rem 1rem;
+  background: var(--muted);
+}
+
+.draft-prose :is(p, h2, h3, h4, li) {
+  overflow-wrap: anywhere;
+}
+
+.draft-prose li p {
+  margin: 0;
+}
+
+.draft-prose a {
+  color: var(--primary);
+  text-decoration: underline;
+}
+
+.draft-prose .article-image {
+  display: grid;
+  gap: 0.5rem;
+  margin-block: 1.5em;
+}
+
+.draft-prose .article-image img {
+  max-inline-size: 100%;
+  block-size: auto;
+  border-radius: var(--radius);
+}
+
+.draft-prose figcaption {
+  color: var(--muted-foreground);
+  font-size: 0.875rem;
+}

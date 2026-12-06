@@ -1,0 +1,44 @@
+{
+  "name": "blogsy",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24.20.0 <25",
+    "npm": ">=12.2.3 <13"
+  },
+  "packageManager": "npm@12.2.3",
+  "workspaces": [
+    "client",
+    "server",
+    "shared"
+  ],
+  "scripts": {
+    "build:packages": "npm run build -w @blogsy/shared && npm run build -w @blogsy/server",
+    "dev": "npm run build:packages && node --env-file-if-exists=.env --watch server/src/server.ts --dev",
+    "build": "npm run build:packages && npm run build -w @blogsy/client",
+    "start": "node --env-file-if-exists=.env server/dist/server.js",
+    "owner:bootstrap": "node --env-file-if-exists=.env server/dist/owner-cli.js bootstrap",
+    "owner:recover": "node --env-file-if-exists=.env server/dist/owner-cli.js recover",
+    "lint": "eslint --max-warnings=0 .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "npm run build:packages && next typegen client && tsc -p tsconfig.tools.json && npm run typecheck --workspaces",
+    "test:unit": "npm run build -w @blogsy/shared && vitest run server/tests/unit",
+    "test:integration": "npm run build -w @blogsy/shared && vitest run server/tests/integration",
+    "test:e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@next/eslint-plugin-next": "16.5.0",
+    "@playwright/test": "1.65.2",
+    "@types/node": "24.19.4",
+    "axe-core": "4.14.1",
+    "eslint": "10.16.0",
+    "eslint-plugin-react-hooks": "7.1.1",
+    "prettier": "3.10.2",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.74.0",
+    "vitest": "5.1.2"
+  }
+}

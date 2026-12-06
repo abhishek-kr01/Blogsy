@@ -1,0 +1,683 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "Blogsy V2 administrator security", "version": "M2C" },
+  "servers": [{ "url": "/api/v1" }],
+  "paths": {
+    "/auth/login": {
+      "post": {
+        "summary": "Owner password step. Omit intent for the existing reader login.",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Success. Private responses are no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "const": true },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "next": {
+                          "enum": ["/studio/mfa", "/studio/mfa/enroll"]
+                        }
+                      },
+                      "required": ["next"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["success", "data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Error" }
+        },
+        "parameters": [{ "$ref": "#/components/parameters/Csrf" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "intent": { "const": "studio" },
+                  "email": { "type": "string", "format": "email" },
+                  "password": { "type": "string" }
+                },
+                "required": ["intent", "email", "password"],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/mfa/status": {
+      "get": {
+        "summary": "Read challenge phase",
+        "security": [{ "Challenge": [], "Browser": [] }],
+        "responses": {
+          "200": {
+            "description": "Success. Private responses are no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "const": true },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "phase": { "enum": ["verify", "enroll"] },
+                        "setupIssued": { "type": "boolean" }
+                      },
+                      "required": ["phase", "setupIssued"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["success", "data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/auth/mfa/cancel": {
+      "post": {
+        "summary": "Cancel challenge and clear cookies",
+        "security": [{ "Challenge": [], "Browser": [] }],
+        "responses": {
+          "204": { "description": "Completed without a response body." },
+          "default": { "$ref": "#/components/responses/Error" }
+        },
+        "parameters": [{ "$ref": "#/components/parameters/Csrf" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/mfa/enroll": {
+      "post": {
+        "summary": "Issue setup QR and manual key once",
+        "security": [{ "Challenge": [], "Browser": [] }],
+        "responses": {
+          "200": {
+            "description": "Success. Private responses are no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "const": true },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "secret": { "type": "string" },
+                        "image": { "type": "string" }
+                      },
+                      "required": ["secret", "image"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["success", "data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Error" }
+        },
+        "parameters": [{ "$ref": "#/components/parameters/Csrf" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/mfa/confirm": {
+      "post": {
+        "summary": "Confirm setup, issue full session and display recovery codes once",
+        "security": [{ "Challenge": [], "Browser": [] }],
+        "responses": {
+          "200": {
+            "description": "Success. Private responses are no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "const": true },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "codes": {
+                          "type": "array",
+                          "items": { "type": "string" },
+                          "minItems": 10,
+                          "maxItems": 10
+                        }
+                      },
+                      "required": ["codes"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["success", "data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Error" }
+        },
+        "parameters": [{ "$ref": "#/components/parameters/Csrf" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "code": { "type": "string", "pattern": "^[0-9]{6}$" }
+                },
+                "required": ["code"],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/mfa/verify": {
+      "post": {
+        "summary": "Accept authenticator or recovery code and issue full session",
+        "security": [{ "Challenge": [], "Browser": [] }],
+        "responses": {
+          "200": {
+            "description": "Success. Private responses are no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "const": true },
+                    "data": {
+                      "type": "object",
+                      "properties": { "status": { "const": "verified" } },
+                      "required": ["status"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["success", "data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Error" }
+        },
+        "parameters": [{ "$ref": "#/components/parameters/Csrf" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "code": { "type": "string", "pattern": "^[0-9]{6}$" }
+                    },
+                    "required": ["code"],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9_-]{22}$"
+                      },
+                      "recovery": { "const": true }
+                    },
+                    "required": ["code", "recovery"],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/mfa/recovery-codes": {
+      "post": {
+        "summary": "Replace recovery codes and rotate the session",
+        "security": [{ "Owner": [] }],
+        "responses": {
+          "200": {
+            "description": "Success. Private responses are no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "const": true },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "codes": {
+                          "type": "array",
+                          "items": { "type": "string" },
+                          "minItems": 10,
+                          "maxItems": 10
+                        }
+                      },
+                      "required": ["codes"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["success", "data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Error" }
+        },
+        "parameters": [{ "$ref": "#/components/parameters/Csrf" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": { "proof": { "type": "string" } },
+                "required": ["proof"],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/mfa/re-enroll": {
+      "post": {
+        "summary": "Revoke prior sessions and begin enrollment",
+        "security": [{ "Owner": [] }],
+        "responses": {
+          "200": {
+            "description": "Success. Private responses are no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "const": true },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "next": { "const": "/studio/mfa/enroll" }
+                      },
+                      "required": ["next"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["success", "data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Error" }
+        },
+        "parameters": [{ "$ref": "#/components/parameters/Csrf" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": { "proof": { "type": "string" } },
+                "required": ["proof"],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/me": {
+      "get": {
+        "summary": "Read minimal owner identity",
+        "security": [{ "Owner": [] }],
+        "responses": {
+          "200": {
+            "description": "Success. Private responses are no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "const": true },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "id": { "type": "string" },
+                        "displayName": { "type": "string" },
+                        "email": { "type": "string" }
+                      },
+                      "required": ["id", "displayName", "email"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["success", "data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Error" }
+        }
+      }
+    },
+    "/admin/sessions": {
+      "get": {
+        "summary": "List owned active sessions",
+        "security": [{ "Owner": [] }],
+        "responses": {
+          "200": {
+            "description": "Success. Private responses are no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "const": true },
+                    "data": {
+                      "type": "object",
+                      "properties": {
+                        "more": { "type": "boolean" },
+                        "sessions": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "id": { "type": "string" },
+                              "current": { "type": "boolean" },
+                              "issuedAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "lastSeenAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "idleExpiresAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              },
+                              "absoluteExpiresAt": {
+                                "type": "string",
+                                "format": "date-time"
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "current",
+                              "issuedAt",
+                              "lastSeenAt",
+                              "idleExpiresAt",
+                              "absoluteExpiresAt"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": ["more", "sessions"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["success", "data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Error" }
+        },
+        "parameters": [
+          {
+            "name": "page",
+            "in": "query",
+            "schema": { "type": "integer", "minimum": 1, "maximum": 1000 }
+          }
+        ]
+      }
+    },
+    "/admin/sessions/{id}": {
+      "delete": {
+        "summary": "Revoke an owned session",
+        "security": [{ "Owner": [] }],
+        "responses": {
+          "204": { "description": "Completed without a response body." },
+          "default": { "$ref": "#/components/responses/Error" }
+        },
+        "parameters": [
+          { "$ref": "#/components/parameters/Csrf" },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": { "type": "string", "pattern": "^[a-fA-F0-9]{24}$" }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/logout": {
+      "post": {
+        "summary": "Revoke the current session",
+        "security": [{ "Owner": [] }],
+        "responses": {
+          "204": { "description": "Completed without a response body." },
+          "default": { "$ref": "#/components/responses/Error" }
+        },
+        "parameters": [{ "$ref": "#/components/parameters/Csrf" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {},
+                "required": [],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/logout-all": {
+      "post": {
+        "summary": "Revoke all owner sessions with fresh proof",
+        "security": [{ "Owner": [] }],
+        "responses": {
+          "204": { "description": "Completed without a response body." },
+          "default": { "$ref": "#/components/responses/Error" }
+        },
+        "parameters": [{ "$ref": "#/components/parameters/Csrf" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": { "proof": { "type": "string" } },
+                "required": ["proof"],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/reauth": {
+      "post": {
+        "summary": "Issue operation-bound proof using password and fresh TOTP",
+        "security": [{ "Owner": [] }],
+        "responses": {
+          "200": {
+            "description": "Success. Private responses are no-store.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "success": { "const": true },
+                    "data": {
+                      "type": "object",
+                      "properties": { "proof": { "type": "string" } },
+                      "required": ["proof"],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": ["success", "data"],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "default": { "$ref": "#/components/responses/Error" }
+        },
+        "parameters": [{ "$ref": "#/components/parameters/Csrf" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "operation": {
+                    "enum": [
+                      "admin-password",
+                      "admin-recovery-codes",
+                      "admin-re-enroll",
+                      "admin-logout-all"
+                    ]
+                  },
+                  "password": { "type": "string" },
+                  "code": { "type": "string", "pattern": "^[0-9]{6}$" }
+                },
+                "required": ["operation", "password", "code"],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/admin/password": {
+      "post": {
+        "summary": "Change owner password, retain MFA and revoke sessions",
+        "security": [{ "Owner": [] }],
+        "responses": {
+          "204": { "description": "Completed without a response body." },
+          "default": { "$ref": "#/components/responses/Error" }
+        },
+        "parameters": [{ "$ref": "#/components/parameters/Csrf" }],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "proof": { "type": "string" },
+                  "newPassword": {
+                    "type": "string",
+                    "minLength": 12,
+                    "maxLength": 128
+                  }
+                },
+                "required": ["proof", "newPassword"],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "Owner": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-blogsy_session",
+        "description": "Opaque ADMIN session with verified MFA. Local sessions use blogsy_session_local."
+      },
+      "Challenge": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-blogsy_mfa"
+      },
+      "Browser": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-blogsy_mfa_browser"
+      }
+    },
+    "parameters": {
+      "Csrf": {
+        "in": "header",
+        "name": "X-CSRF-Token",
+        "required": true,
+        "schema": { "type": "string" },
+        "description": "Obtain from GET /auth/csrf and include the canonical Origin."
+      }
+    },
+    "responses": {
+      "Error": {
+        "description": "Blogsy error envelope with code, message and requestId."
+      }
+    }
+  }
+}

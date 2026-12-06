@@ -1,0 +1,175 @@
+@import "tailwindcss";
+@import "./design-system.css";
+@source not "../src/assets";
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  color-scheme: light;
+  --background: #fafaf8;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --foreground: #18181b;
+  --muted: #f0f0ed;
+  --muted-foreground: #62626c;
+  --primary: #5044e5;
+  --primary-foreground: #ffffff;
+  --primary-hover: #3730a3;
+  --primary-pressed: #312a91;
+  --accent: #efedff;
+  --accent-foreground: #5044e5;
+  --border: #e4e4e7;
+  --input: #73737f;
+  --ring: #5044e5;
+  --hover-surface: #f4f4f1;
+  --disabled: #ececea;
+  --disabled-foreground: #686870;
+  --success: #166534;
+  --success-background: #e8f5eb;
+  --warning: #854d0e;
+  --warning-background: #fff4d9;
+  --destructive: #b91c1c;
+  --destructive-foreground: #ffffff;
+  --destructive-background: #fdebec;
+  --info: #1d4ed8;
+  --info-background: #eaf1ff;
+  --overlay: rgb(17 17 19 / 48%);
+  --code-background: #18181b;
+  --code-foreground: #f4f4f5;
+  --radius: 0.5rem;
+  --public-width: 80rem;
+  --article-width: 90rem;
+  --reading-width: 70ch;
+  --library-width: 67.5rem;
+  --form-width: 30rem;
+  --header-height: 3.75rem;
+  --studio-topbar-height: 4rem;
+  --sidebar-width: 15.5rem;
+  --sidebar-rail-width: 4.5rem;
+  --gutter: clamp(0.875rem, 3vw, 3rem);
+  --table-row-height: 3rem;
+  --motion-control: 140ms;
+  --motion-hover: 160ms;
+  --motion-menu: 180ms;
+  --motion-dialog: 200ms;
+  --motion-drawer: 240ms;
+  --overlay-shadow: 0 12px 36px rgb(0 0 0 / 12%);
+  --syntax-keyword: #c4b5fd;
+  --syntax-string: #86efac;
+  --syntax-comment: #a1a1aa;
+  --syntax-number: #fde68a;
+  --syntax-function: #93c5fd;
+  --chart-secondary: #0f766e;
+  --chart-tertiary: #854d0e;
+  --chart-quaternary: #475569;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: #111113;
+  --card: #1b1b1f;
+  --popover: #222228;
+  --foreground: #f4f4f5;
+  --muted: #26262b;
+  --muted-foreground: #a1a1aa;
+  --primary: #a5a0ff;
+  --primary-foreground: #18181b;
+  --primary-hover: #bdb9ff;
+  --primary-pressed: #9690f5;
+  --accent: #292640;
+  --accent-foreground: #d0ccff;
+  --border: #36363d;
+  --input: #8b8b98;
+  --ring: #a5a0ff;
+  --hover-surface: #24242a;
+  --disabled: #303036;
+  --disabled-foreground: #a1a1aa;
+  --success: #86efac;
+  --success-background: #173322;
+  --warning: #fde68a;
+  --warning-background: #392c17;
+  --destructive: #fca5a5;
+  --destructive-foreground: #18181b;
+  --destructive-background: #3a2024;
+  --info: #93c5fd;
+  --info-background: #202d46;
+  --overlay: rgb(0 0 0 / 65%);
+  --overlay-shadow: 0 12px 36px rgb(0 0 0 / 35%);
+  --chart-secondary: #5eead4;
+  --chart-tertiary: #fde68a;
+  --chart-quaternary: #cbd5e1;
+}
+
+@media (min-width: 48rem) {
+  :root {
+    --header-height: 4.5rem;
+  }
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-card: var(--card);
+  --color-card-foreground: var(--foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--foreground);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-pressed: var(--primary-pressed);
+  --color-secondary: var(--muted);
+  --color-secondary-foreground: var(--foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-hover-surface: var(--hover-surface);
+  --color-disabled: var(--disabled);
+  --color-disabled-foreground: var(--disabled-foreground);
+  --color-success: var(--success);
+  --color-success-background: var(--success-background);
+  --color-warning: var(--warning);
+  --color-warning-background: var(--warning-background);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-destructive-background: var(--destructive-background);
+  --color-info: var(--info);
+  --color-info-background: var(--info-background);
+  --color-overlay: var(--overlay);
+  --color-code-background: var(--code-background);
+  --color-code-foreground: var(--code-foreground);
+  --font-sans: var(--font-geist-sans, system-ui), sans-serif;
+  --font-mono: var(--font-geist-mono, monospace), monospace;
+  --font-serif: "Source Serif 4 Variable", Georgia, serif;
+  --radius-sm: calc(var(--radius) - 0.25rem);
+  --radius-md: calc(var(--radius) - 0.125rem);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 0.25rem);
+}
+
+@layer base {
+  body {
+    @apply min-h-screen bg-background font-sans text-foreground antialiased;
+  }
+
+  a {
+    @apply text-primary underline underline-offset-4 hover:text-primary-hover;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  .skip-link:not(:focus) {
+    @apply sr-only;
+  }
+
+  .skip-link:focus {
+    @apply fixed start-4 top-4 z-50 rounded-md bg-card px-4 py-3;
+  }
+}
