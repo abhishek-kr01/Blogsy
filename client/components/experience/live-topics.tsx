@@ -18,12 +18,30 @@ const pageOf = (value: unknown) =>
     : 1;
 export async function TopicsIndex({
   seriesOnly = false,
+  query,
 }: {
   seriesOnly?: boolean;
+  query: Record<string, unknown>;
 }) {
   const kinds: Kind[] = seriesOnly ? ["series"] : ["categories", "tags"];
+  const pageKeys = {
+    categories: "categoryPage",
+    tags: "tagPage",
+    series: "page",
+  };
+  const route = seriesOnly ? "/series" : "/topics";
+  const pages = new URLSearchParams();
+  for (const kind of kinds) {
+    const key = pageKeys[kind];
+    const page = pageOf(query[key]);
+    if (page > 1) pages.set(key, String(page));
+  }
   const entries = await Promise.all(
-    kinds.map((kind) => terms(kind, "?limit=50").catch(() => null)),
+    kinds.map((kind) =>
+      terms(kind, "?limit=24&page=" + (pages.get(pageKeys[kind]) ?? "1")).catch(
+        () => null,
+      ),
+    ),
   );
   const labels = { categories: "Categories", tags: "Tags", series: "Series" };
   return (
@@ -34,8 +52,10 @@ export async function TopicsIndex({
           : "Browse published writing by category or tag."}
       </PublicationHeading>
       {entries.some((item) => !item) ? (
-        <PublicationUnavailable route={seriesOnly ? "/series" : "/topics"} />
-      ) : !entries.some((item) => item?.items.length) ? (
+        <PublicationUnavailable
+          route={route + (pages.size ? "?" + pages : "")}
+        />
+      ) : !entries.some((item) => item && (item.total || item.page > 1)) ? (
         <EmptyState
           title={
             seriesOnly ? "No published series yet" : "No published topics yet"
@@ -44,16 +64,31 @@ export async function TopicsIndex({
           Explore here when articles are published.
         </EmptyState>
       ) : (
-        kinds.map((kind, index) =>
-          entries[index]?.items.length ? (
+        kinds.map((kind, index) => {
+          const result = entries[index];
+          if (!result || (!result.total && result.page === 1)) return null;
+          return (
             <section className="grid gap-4" key={kind}>
               {!seriesOnly && (
                 <h2 className="ds-editorial-heading">{labels[kind]}</h2>
               )}
-              <TopicGrid items={entries[index]!.items} />
+              {result.items.length ? (
+                <TopicGrid items={result.items} />
+              ) : (
+                <EmptyState
+                  title={"No " + labels[kind].toLowerCase() + " on this page"}
+                />
+              )}
+              <Paging
+                result={result}
+                href={route}
+                query={pages}
+                pageKey={pageKeys[kind]}
+                label={labels[kind] + " pagination"}
+              />
             </section>
-          ) : null,
-        )
+          );
+        })
       )}
     </div>
   );

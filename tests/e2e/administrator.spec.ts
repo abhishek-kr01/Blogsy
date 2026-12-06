@@ -335,6 +335,65 @@ test("creates and edits private drafts, manages taxonomy, duplicates content, an
     await expect(content).toContainText("Unsaved body before Back");
     await page.unroute(draftApi, blockAutosave);
     await content.fill("");
+    const titleInput = page.getByLabel("Title", { exact: true });
+    const draftEndpoint =
+      base + "/api/v1/admin/articles/" + editorURL.split("/").at(-2);
+    await titleInput.fill("Recovery baseline " + suffix);
+    await expect(
+      page.getByRole("status").filter({ hasText: /^Saved$/ }),
+    ).toBeVisible();
+    for (const undo of [true, false]) {
+      const savedTitle = (await (await page.request.get(draftEndpoint)).json())
+        .data.draft.title;
+      const attemptedTitle = "Autosave in flight " + suffix + String(undo);
+      const latestTitle = undo ? savedTitle : "Newer local edit " + suffix;
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const heldAutosave = async (route: import("@playwright/test").Route) => {
+        if (
+          route.request().method() === "PATCH" &&
+          route.request().postDataJSON()?.draft?.title === attemptedTitle
+        ) {
+          await held;
+        }
+        await route.continue();
+      };
+      await page.route(draftApi, heldAutosave);
+      try {
+        const started = page.waitForRequest(
+          (request) =>
+            request.url() === draftEndpoint &&
+            request.method() === "PATCH" &&
+            request.postDataJSON()?.draft?.title === attemptedTitle,
+          { timeout: 15_000 },
+        );
+        await titleInput.fill(attemptedTitle);
+        await started;
+        await titleInput.fill(latestTitle);
+        await page.goBack();
+        await page.waitForURL(base + "/studio/articles");
+        await page.goForward();
+        await page.waitForURL(editorURL);
+        await expect(page.getByText("Loading draft…")).toBeVisible();
+        release();
+        await expect(titleInput).toHaveValue(latestTitle);
+        await expect(
+          page.getByText("Version conflict", { exact: true }),
+        ).toHaveCount(0);
+        await expect
+          .poll(
+            async () =>
+              (await (await page.request.get(draftEndpoint)).json()).data.draft
+                .title,
+          )
+          .toBe(latestTitle);
+      } finally {
+        release();
+        await page.unroute(draftApi, heldAutosave);
+      }
+    }
     await page
       .getByLabel("Title", { exact: true })
       .fill("Private draft " + suffix);
@@ -834,8 +893,10 @@ test("creates and edits private drafts, manages taxonomy, duplicates content, an
           .getByRole("button", { name: "Reply", exact: true })
           .first()
           .click();
-        await thread.getByRole("textbox", { name: /^Reply to/ }).fill(text);
+        const reply = thread.getByRole("textbox", { name: /^Reply to/ });
+        await reply.fill(text);
         await thread.getByRole("button", { name: "Post reply" }).click();
+        await expect(reply).toHaveCount(0);
       };
       await postReply("First visible reply " + suffix);
       await thread.getByRole("button", { name: /^Show replies/ }).click();

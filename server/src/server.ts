@@ -6,6 +6,8 @@ import { loadEnv } from "./config/env.ts";
 
 const dev = process.argv.includes("--dev");
 const env = loadEnv(process.env, dev);
+const hostname =
+  env.appEnv === "dev" && env.database === "blogsy" ? "127.0.0.1" : "0.0.0.0";
 // Reject invalid bootstrap configuration before loading native and provider modules.
 const [
   { createApp },
@@ -97,7 +99,7 @@ const next = nextModule as unknown as typeof import("next").default;
 const frontend = next({
   dev,
   dir: fileURLToPath(new URL("../../client/", import.meta.url)),
-  hostname: "0.0.0.0",
+  hostname,
   port: env.port,
   httpServer,
 });
@@ -197,7 +199,7 @@ try {
   });
   await new Promise<void>((resolve, reject) => {
     httpServer.once("error", reject);
-    httpServer.listen(env.port, "0.0.0.0", () => {
+    httpServer.listen(env.port, hostname, () => {
       httpServer.off("error", reject);
       resolve();
     });

@@ -111,10 +111,10 @@ export function publicHttp({ database, configured, origin, media }: Options) {
   for (const kind of publicKinds) {
     api.get("/" + kind, async (req, res) => {
       const query = filters(req);
-      const items =
-        (await (await service())?.kindEntries(kind, query.page, query.limit)) ??
-        [];
-      return ok(res, { items, page: query.page, limit: query.limit });
+      const result = await (
+        await service()
+      )?.kindEntries(kind, query.page, query.limit);
+      return ok(res, result ?? empty(query));
     });
     api.get("/" + kind + "/:slug", async (req, res) => {
       const query = filters(req);

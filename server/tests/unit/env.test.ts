@@ -46,6 +46,57 @@ describe("runtime configuration", () => {
     ).toThrow("MONGODB_URI is required");
   });
 
+  it.each([true, false])(
+    "selects the explicit local blogsy database with a database-less Atlas URI (dev server: %s)",
+    (devServer) => {
+      const uri = "mongodb+srv://mongo.example.test/?retryWrites=true";
+      expect(
+        loadEnv(
+          { APP_ENV: "dev", MONGODB_DB: "blogsy", MONGODB_URI: uri },
+          devServer,
+        ),
+      ).toMatchObject({ database: "blogsy", mongoUri: uri });
+    },
+  );
+
+  it.each([
+    { APP_ENV: "test" },
+    { APP_ENV: "dev", APP_ORIGIN: "https://blog.example" },
+  ])("rejects blogsy in tests and non-loopback development (%o)", (env) => {
+    expect(() => loadEnv({ ...env, MONGODB_DB: "blogsy" }, false)).toThrow(
+      "MONGODB_DB does not match APP_ENV",
+    );
+  });
+
+  it("accepts an explicitly selected production blogsy database with the normal runtime guards", () => {
+    const env = {
+      APP_ENV: "prod",
+      APP_ORIGIN: "https://blog.example",
+      MONGODB_DB: "blogsy",
+      MONGODB_URI: "mongodb+srv://mongo.example.test",
+    };
+    expect(loadEnv(env, false).database).toBe("blogsy");
+    expect(() => loadEnv(env, true)).toThrow("outside CI");
+    expect(() =>
+      loadEnv({ ...env, APP_ORIGIN: "http://blog.example" }, false),
+    ).toThrow("HTTPS");
+    expect(() =>
+      loadEnv({ ...env, MONGODB_URI: env.MONGODB_URI + "/other" }, false),
+    ).toThrow("MONGODB_URI database must match");
+  });
+
+  it("still rejects an explicit contradictory URI database for local blogsy", () => {
+    expect(() =>
+      loadEnv(
+        {
+          MONGODB_DB: "blogsy",
+          MONGODB_URI: "mongodb+srv://mongo.example.test/blogsy_v2_prod",
+        },
+        false,
+      ),
+    ).toThrow("MONGODB_URI database must match");
+  });
+
   it("requires a canonical HTTPS production origin", () => {
     expect(() =>
       loadEnv({ APP_ENV: "prod", APP_ORIGIN: "http://blog.example" }, false),

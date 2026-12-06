@@ -45,7 +45,7 @@ export const article = (slug: string) =>
     "/articles/" + encodeURIComponent(slug),
   );
 export const terms = (kind: string, query = "") =>
-  getPublic<{ items: PublicTopic[] }>("/" + kind + query);
+  getPublic<EditorialPage<PublicTopic>>("/" + kind + query);
 export const publicationSettings = () =>
   getPublic<{
     name: string;

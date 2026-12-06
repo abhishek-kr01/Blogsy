@@ -269,7 +269,11 @@ const states: Record<SaveState, string> = {
 };
 
 // Keep private edits in this document across Next.js history navigation.
-const pendingDrafts = new Map<string, { draft: DraftInput; version: number }>();
+type DraftSnapshot = { draft: DraftInput; version: number };
+const pendingDrafts = new Map<
+  string,
+  DraftSnapshot & { attempted?: DraftSnapshot; settled?: Promise<void> }
+>();
 
 function DraftWorkspace({ initial }: { initial: DraftRecord }) {
   const path = "/admin/articles/" + initial.id;
@@ -279,7 +283,14 @@ function DraftWorkspace({ initial }: { initial: DraftRecord }) {
   const [state, setState] = useState<SaveState>(() => {
     if (!recovered || comparable(recovered.draft) === comparable(initial.draft))
       return "saved";
-    return recovered.version === initial.draftVersion ? "unsaved" : "conflict";
+    const attempted = recovered.attempted;
+    const ownSave =
+      attempted &&
+      initial.draftVersion === attempted.version + 1 &&
+      comparable(initial.draft) === comparable(attempted.draft);
+    return recovered.version === initial.draftVersion || ownSave
+      ? "unsaved"
+      : "conflict";
   });
   const [message, setMessage] = useState(
     state === "conflict"
@@ -295,6 +306,8 @@ function DraftWorkspace({ initial }: { initial: DraftRecord }) {
   });
   const [taxonomyError, setTaxonomyError] = useState("");
   const saving = useRef(false);
+  const pendingSave = useRef<Promise<void>>(undefined);
+  const attemptedSave = useRef<DraftSnapshot>(undefined);
   const uncertain = useRef<DraftInput | null>(null);
   const latest = useRef(draft);
   const lastSaved = useRef({
@@ -338,12 +351,18 @@ function DraftWorkspace({ initial }: { initial: DraftRecord }) {
   useEffect(
     () => () => {
       const saved = lastSaved.current;
-      if (comparable(latest.current) === comparable(saved.draft))
+      if (
+        !pendingSave.current &&
+        !attemptedSave.current &&
+        comparable(latest.current) === comparable(saved.draft)
+      )
         pendingDrafts.delete(initial.id);
       else
         pendingDrafts.set(initial.id, {
           draft: latest.current,
           version: saved.draftVersion,
+          attempted: attemptedSave.current,
+          settled: pendingSave.current,
         });
     },
     [initial.id],
@@ -401,6 +420,10 @@ function DraftWorkspace({ initial }: { initial: DraftRecord }) {
         return;
       }
       saving.current = true;
+      let settle!: () => void;
+      pendingSave.current = new Promise<void>((resolve) => {
+        settle = resolve;
+      });
       setState("saving");
       setMessage("");
       const snapshot = latest.current;
@@ -420,8 +443,13 @@ function DraftWorkspace({ initial }: { initial: DraftRecord }) {
             );
           }
           uncertain.current = null;
+          attemptedSave.current = undefined;
         }
         if (comparable(sent) !== comparable(accepted.draft)) {
+          attemptedSave.current = {
+            draft: sent,
+            version: accepted.draftVersion,
+          };
           try {
             accepted = await accountRequest<DraftRecord>(path, "PATCH", {
               expectedDraftVersion: accepted.draftVersion,
@@ -431,8 +459,10 @@ function DraftWorkspace({ initial }: { initial: DraftRecord }) {
             if (
               cause instanceof AuthRequestError &&
               cause.code !== "INTERNAL_ERROR"
-            )
+            ) {
+              attemptedSave.current = undefined;
               throw cause;
+            }
             uncertain.current = sent;
             const current = await accountRequest<DraftRecord>(path, "GET");
             uncertain.current = null;
@@ -446,6 +476,7 @@ function DraftWorkspace({ initial }: { initial: DraftRecord }) {
             else throw cause;
           }
           lastSaved.current = accepted;
+          attemptedSave.current = undefined;
           setConfirmed(accepted);
         }
         if (latest.current === snapshot) {
@@ -483,6 +514,8 @@ function DraftWorkspace({ initial }: { initial: DraftRecord }) {
         );
       } finally {
         saving.current = false;
+        pendingSave.current = undefined;
+        settle();
       }
     },
     [confirmed, path, state],
@@ -763,9 +796,14 @@ export function EditDraft({ id }: { id: string }) {
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     let active = true;
-    void accountRequest<DraftRecord>("/admin/articles/" + id, "GET").then(
+    const read = async () => {
+      await pendingDrafts.get(id)?.settled;
+      if (active)
+        return accountRequest<DraftRecord>("/admin/articles/" + id, "GET");
+    };
+    void read().then(
       (value) => {
-        if (active) setResult(value);
+        if (active && value) setResult(value);
       },
       (cause) => {
         if (active) setError(authError(cause));

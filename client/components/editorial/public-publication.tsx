@@ -89,10 +89,14 @@ export function Paging({
   result,
   href,
   query,
+  pageKey = "page",
+  label = "Pagination",
 }: {
   result: EditorialPage<unknown>;
   href: string;
   query?: URLSearchParams;
+  pageKey?: string;
+  label?: string;
 }) {
   const pageCount = Math.min(
     250,
@@ -101,11 +105,11 @@ export function Paging({
   if (result.page <= 1 && pageCount <= 1) return null;
   const target = (page: number) => {
     const params = new URLSearchParams(query);
-    params.set("page", String(page));
+    params.set(pageKey, String(page));
     return href + "?" + params;
   };
   return (
-    <nav aria-label="Pagination" className="flex flex-wrap items-center gap-3">
+    <nav aria-label={label} className="flex flex-wrap items-center gap-3">
       <span className="ds-meta">
         Page {result.page} of {pageCount}
       </span>

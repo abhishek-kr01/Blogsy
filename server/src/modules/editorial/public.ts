@@ -280,8 +280,11 @@ export function publicEditorial(db: mongo.Db) {
   }
   async function kindEntries(kind: Kind, page: number, limit: number) {
     const field = "$liveSummary." + fieldFor[kind];
-    const groups = await articles
-      .aggregate<{ entry: Taxonomy; count: number }>(
+    const result = await articles
+      .aggregate<{
+        items: { entry: Taxonomy; count: number }[];
+        totals: { count: number }[];
+      }>(
         [
           ...live(),
           ...(kind === "tags" ? [{ $unwind: field }] : []),
@@ -297,14 +300,28 @@ export function publicEditorial(db: mongo.Db) {
           },
           { $unwind: "$entry" },
           { $match: { "entry.active": true } },
-          { $sort: { "entry.nameNormalized": 1, _id: 1 } },
-          { $skip: (page - 1) * limit },
-          { $limit: limit },
+          {
+            $facet: {
+              items: [
+                { $sort: { "entry.nameNormalized": 1, _id: 1 } },
+                { $skip: (page - 1) * limit },
+                { $limit: limit },
+              ],
+              totals: [{ $count: "count" }],
+            },
+          },
         ],
         options,
       )
-      .toArray();
-    return groups.map(({ entry, count }) => topic(kind, entry, count));
+      .next();
+    return {
+      items: (result?.items ?? []).map(({ entry, count }) =>
+        topic(kind, entry, count),
+      ),
+      page,
+      limit,
+      total: result?.totals[0]?.count ?? 0,
+    };
   }
   async function related(id: Id) {
     const row = await query(live({ _id: id })).next();

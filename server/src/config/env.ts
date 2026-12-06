@@ -59,7 +59,12 @@ export function loadEnv(
   }
 
   const database = settings.MONGODB_DB ?? databaseNames[appEnv];
-  if (database !== databaseNames[appEnv]) {
+  const selectedBlogsy =
+    database === "blogsy" &&
+    (production ||
+      (appEnv === "dev" &&
+        ["localhost", "127.0.0.1"].includes(new URL(origin).hostname)));
+  if (database !== databaseNames[appEnv] && !selectedBlogsy) {
     throw new Error("MONGODB_DB does not match APP_ENV.");
   }
 
@@ -79,7 +84,7 @@ export function loadEnv(
     } catch {
       throw new Error("MONGODB_URI must be a valid MongoDB connection string.");
     }
-    if (uriDatabase !== database) {
+    if (uriDatabase !== database && !(selectedBlogsy && uriDatabase === "")) {
       throw new Error(
         "The MONGODB_URI database must match MONGODB_DB and APP_ENV.",
       );
