@@ -777,6 +777,58 @@ it("commits idempotent live snapshots, isolates working edits and withdraws alia
   ).toBe(2);
 }, 25_000);
 
+it("validates and reorders a series at the 500-article limit", async () => {
+  const { articles, memberships } = editorialCollections(db);
+  const group = (
+    await json("post", "/admin/series", {
+      name: "Long order fixture",
+      slug: "long-order-fixture",
+    })
+  ).body.data;
+  const draft = (await json("post", "/admin/articles")).body.data;
+  const template = (await articles.findOne({
+    _id: new mongo.ObjectId(draft.id),
+  }))!;
+  const seriesId = new mongo.ObjectId(group.id);
+  const ids = Array.from({ length: 500 }, () => new mongo.ObjectId());
+  await articles.insertMany(
+    ids.map((_id) => ({
+      ...template,
+      _id,
+      liveRevisionId: new mongo.ObjectId(),
+      liveSummary: { seriesId, title: "Series order fixture" },
+    })),
+  );
+  await memberships.insertMany(
+    ids.map((articleId, index) => ({
+      articleId,
+      seriesId,
+      position: index + 1,
+    })),
+  );
+  const path = "/admin/series/" + group.id + "/order";
+  const orderVersion = (await get(path)).body.data.orderVersion;
+  const reversed = ids.map(String).reverse();
+  const reorder = { expectedOrderVersion: orderVersion, articleIds: reversed };
+  try {
+    expect((await json("put", path, reorder, readerCookie)).status).toBe(401);
+    expect(
+      (
+        await json("put", path, {
+          ...reorder,
+          articleIds: [...reversed, String(new mongo.ObjectId())],
+        })
+      ).status,
+    ).toBe(422);
+    expect((await json("put", path, reorder)).status).toBe(200);
+    const ordered = (await get(path)).body.data.items;
+    expect(ordered.map((item: { id: string }) => item.id)).toEqual(reversed);
+  } finally {
+    await memberships.deleteMany({ seriesId });
+    await articles.deleteMany({ _id: { $in: [...ids, template._id] } });
+  }
+});
+
 it("keeps the previous live article when private derivative verification fails", async () => {
   const category = (
     await json("post", "/admin/categories", {
@@ -1071,7 +1123,7 @@ it("moderates concurrent first posts, isolates pending edits, and preserves visi
   expect((await get("/admin/comments", readerCookie)).status).toBe(401);
   expect((await get("/admin/comments", partial)).status).toBe(401);
   const submissions = await Promise.all(
-    ["First review text", "Second private review"].map((text) =>
+    ["é".repeat(3000), "Second private review"].map((text) =>
       json("post", list, { text }, readerCookie),
     ),
   );
@@ -1100,7 +1152,7 @@ it("moderates concurrent first posts, isolates pending edits, and preserves visi
   const publicComments = (await get(list, "")).body.data.items;
   expect(publicComments).toHaveLength(1);
   expect(publicComments[0]).toMatchObject({
-    text: "First review text",
+    text: "é".repeat(3000),
     status: "APPROVED",
   });
   expect(JSON.stringify(publicComments)).not.toContain(second.id);

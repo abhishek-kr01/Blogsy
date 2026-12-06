@@ -65,11 +65,20 @@ export default async function ArticlePage({
     );
   }
   const result = await article(slug);
-  if (result?.alias) permanentRedirect("/articles/" + result.canonicalSlug);
+  const query = await searchParams;
+  if (result?.alias) {
+    const params = new URLSearchParams();
+    for (const [key, value] of Object.entries(query)) {
+      if (typeof value === "string") params.append(key, value);
+      else for (const item of value ?? []) params.append(key, item);
+    }
+    const suffix = params.size ? "?" + params.toString() : "";
+    permanentRedirect("/articles/" + result.canonicalSlug + suffix);
+  }
   if (!result?.article) notFound();
   const story = result.article;
   const url = urlFor(story.slug);
-  const { comment } = await searchParams;
+  const { comment } = query;
   const focus =
     typeof comment === "string" && /^[a-f0-9]{24}$/i.test(comment)
       ? comment

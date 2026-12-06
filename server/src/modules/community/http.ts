@@ -38,6 +38,7 @@ export type Routes = {
     ) => Promise<unknown>,
     status?: number,
     abuse?: { action: string; limit: number },
+    body?: "text",
   ) => void;
   id: (request: Request) => mongo.ObjectId;
   query: <T extends z.ZodType>(schema: T, request: Request) => z.output<T>;
@@ -209,6 +210,7 @@ export function registerCommunity({ get, write, id: readId, query }: Routes) {
       ),
     201,
     { action: "community-post", limit: 12 },
+    "text",
   );
   write(
     "patch",
@@ -225,6 +227,7 @@ export function registerCommunity({ get, write, id: readId, query }: Routes) {
       ),
     200,
     { action: "community-post", limit: 12 },
+    "text",
   );
   write(
     "delete",

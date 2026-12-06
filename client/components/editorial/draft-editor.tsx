@@ -268,12 +268,24 @@ const states: Record<SaveState, string> = {
   conflict: "Version conflict",
 };
 
+// Keep private edits in this document across Next.js history navigation.
+const pendingDrafts = new Map<string, { draft: DraftInput; version: number }>();
+
 function DraftWorkspace({ initial }: { initial: DraftRecord }) {
   const path = "/admin/articles/" + initial.id;
-  const [draft, setDraft] = useState(initial.draft);
+  const [recovered] = useState(() => pendingDrafts.get(initial.id));
+  const [draft, setDraft] = useState(recovered?.draft ?? initial.draft);
   const [confirmed, setConfirmed] = useState(initial);
-  const [state, setState] = useState<SaveState>("saved");
-  const [message, setMessage] = useState("");
+  const [state, setState] = useState<SaveState>(() => {
+    if (!recovered || comparable(recovered.draft) === comparable(initial.draft))
+      return "saved";
+    return recovered.version === initial.draftVersion ? "unsaved" : "conflict";
+  });
+  const [message, setMessage] = useState(
+    state === "conflict"
+      ? "A newer draft exists. Your local edits have been kept."
+      : "",
+  );
   const [checkpoint, setCheckpoint] = useState("");
   const [retryCheckpoint, setRetryCheckpoint] = useState(false);
   const [options, setOptions] = useState<EditorialOptions>({
@@ -284,7 +296,14 @@ function DraftWorkspace({ initial }: { initial: DraftRecord }) {
   const [taxonomyError, setTaxonomyError] = useState("");
   const saving = useRef(false);
   const uncertain = useRef<DraftInput | null>(null);
-  const latest = useRef(initial.draft);
+  const latest = useRef(draft);
+  const lastSaved = useRef({
+    ...initial,
+    draftVersion:
+      state === "conflict" && recovered
+        ? recovered.version
+        : initial.draftVersion,
+  });
   const dirty = comparable(draft) !== comparable(confirmed.draft);
 
   const edit = useCallback(
@@ -300,7 +319,7 @@ function DraftWorkspace({ initial }: { initial: DraftRecord }) {
   );
   const editor = useEditor({
     extensions,
-    content: initial.draft.editorJson as JSONContent,
+    content: (recovered?.draft ?? initial.draft).editorJson as JSONContent,
     immediatelyRender: false,
     shouldRerenderOnTransaction: true,
     editorProps: {
@@ -315,6 +334,20 @@ function DraftWorkspace({ initial }: { initial: DraftRecord }) {
     onUpdate: ({ editor }) =>
       edit("editorJson", editor.getJSON() as DraftInput["editorJson"]),
   });
+
+  useEffect(
+    () => () => {
+      const saved = lastSaved.current;
+      if (comparable(latest.current) === comparable(saved.draft))
+        pendingDrafts.delete(initial.id);
+      else
+        pendingDrafts.set(initial.id, {
+          draft: latest.current,
+          version: saved.draftVersion,
+        });
+    },
+    [initial.id],
+  );
 
   useEffect(() => {
     let active = true;
@@ -378,6 +411,7 @@ function DraftWorkspace({ initial }: { initial: DraftRecord }) {
           const current = await accountRequest<DraftRecord>(path, "GET");
           if (comparable(current.draft) === comparable(uncertain.current)) {
             accepted = current;
+            lastSaved.current = current;
             setConfirmed(current);
           } else if (current.draftVersion !== confirmed.draftVersion) {
             throw new AuthRequestError(
@@ -411,6 +445,7 @@ function DraftWorkspace({ initial }: { initial: DraftRecord }) {
               );
             else throw cause;
           }
+          lastSaved.current = accepted;
           setConfirmed(accepted);
         }
         if (latest.current === snapshot) {

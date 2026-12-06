@@ -303,7 +303,7 @@ export function authRouter({
 
   const parse = express.json({ limit: "4kb", strict: true });
   const parseDraft = express.json({ limit: "640kb", strict: true });
-  const parseEditorialText = express.json({ limit: "96kb", strict: true });
+  const parseText = express.json({ limit: "96kb", strict: true });
   function mutation<T extends z.ZodType>(
     path: string,
     schema: T,
@@ -314,7 +314,7 @@ export function authRouter({
       response: Response,
     ) => Promise<unknown>,
     method: "post" | "patch" | "delete" | "put" = "post",
-    body: boolean | "multipart" | "editorial-text" = false,
+    body: boolean | "multipart" | "editorial-text" | "text" = false,
   ) {
     router[method](
       path.startsWith("/") ? path : "/auth/" + path,
@@ -360,8 +360,8 @@ export function authRouter({
       },
       body === "multipart"
         ? (_request, _response, next) => next()
-        : body === "editorial-text"
-          ? parseEditorialText
+        : body === "editorial-text" || body === "text"
+          ? parseText
           : body
             ? parseDraft
             : parse,
@@ -856,6 +856,7 @@ export function authRouter({
     ) => Promise<unknown>,
     status = 200,
     abuse?: { action: string; limit: number },
+    body?: "text",
   ) {
     mutation(
       path,
@@ -896,6 +897,7 @@ export function authRouter({
         );
       },
       method,
+      body && gate === "owner" ? "editorial-text" : body,
     );
   }
   router.get("/publication/settings", noStore, async (_request, response) => {
@@ -987,33 +989,40 @@ export function authRouter({
       id: editorialId,
       query,
     },
-    (path, schema, status, run) => {
-      mutation(path, schema, async (input, context, request, response) => {
-        const email =
-          input &&
-          typeof input === "object" &&
-          "email" in input &&
-          typeof input.email === "string"
-            ? input.email
-            : undefined;
-        if (await limited(context, request, response, path, 20, 60, email))
-          return;
-        const auth = service(context);
-        const actor =
-          path === "/contact"
-            ? await auth.current(authorization(request), false)
-            : null;
-        const result = await auth.transaction(async (session) => {
-          const user = actor
-            ? await accountService(context.db, context.client, settings).guard(
-                actor,
-                session,
-              )
-            : undefined;
-          return run(context.db, input, user, session);
-        });
-        return success(response, result, status);
-      });
+    (path, schema, status, run, body) => {
+      mutation(
+        path,
+        schema,
+        async (input, context, request, response) => {
+          const email =
+            input &&
+            typeof input === "object" &&
+            "email" in input &&
+            typeof input.email === "string"
+              ? input.email
+              : undefined;
+          if (await limited(context, request, response, path, 20, 60, email))
+            return;
+          const auth = service(context);
+          const actor =
+            path === "/contact"
+              ? await auth.current(authorization(request), false)
+              : null;
+          const result = await auth.transaction(async (session) => {
+            const user = actor
+              ? await accountService(
+                  context.db,
+                  context.client,
+                  settings,
+                ).guard(actor, session)
+              : undefined;
+            return run(context.db, input, user, session);
+          });
+          return success(response, result, status);
+        },
+        "post",
+        body,
+      );
     },
     settings,
     origin,
@@ -1524,6 +1533,7 @@ export function authRouter({
         ),
       ),
     "put",
+    "editorial-text",
   );
   editorialGet("/admin/articles", (articles, request) =>
     articles.list(query(articleQuery, request)),

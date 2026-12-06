@@ -223,7 +223,7 @@ export function ReaderLibrary({
           <Button
             className="w-fit"
             variant="outline"
-            disabled={busy || loading || !items?.length}
+            disabled={busy || loading}
             onClick={() => void remove()}
           >
             Clear all history

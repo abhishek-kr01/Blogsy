@@ -318,10 +318,26 @@ test("creates and edits private drafts, manages taxonomy, duplicates content, an
     const editorURL = page.url();
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.emulateMedia({ colorScheme: "light" });
+    const draftApi = "**/api/v1/admin/articles/" + editorURL.split("/").at(-2);
+    const blockAutosave = (route: import("@playwright/test").Route) =>
+      route.request().method() === "PATCH" ? route.abort() : route.continue();
+    await page.route(draftApi, blockAutosave);
+    const content = page.getByRole("textbox", { name: "Article content" });
+    await content.fill("Unsaved body before Back");
+    await page.getByLabel("Title", { exact: true }).fill("Unsaved before Back");
+    await page.goBack();
+    await page.waitForURL(base + "/studio/articles");
+    await page.goForward();
+    await page.waitForURL(editorURL);
+    await expect(page.getByLabel("Title", { exact: true })).toHaveValue(
+      "Unsaved before Back",
+    );
+    await expect(content).toContainText("Unsaved body before Back");
+    await page.unroute(draftApi, blockAutosave);
+    await content.fill("");
     await page
       .getByLabel("Title", { exact: true })
       .fill("Private draft " + suffix);
-    const content = page.getByRole("textbox", { name: "Article content" });
     await content.click();
     await page.getByRole("button", { name: "Bold", exact: true }).click();
     await content.pressSequentially("A formatted paragraph");
@@ -796,6 +812,57 @@ test("creates and edits private drafts, manages taxonomy, duplicates content, an
       await expect(
         readerPage.getByText(firstComment, { exact: true }),
       ).toBeVisible();
+      const anchor = await readerPage
+        .getByText(firstComment, { exact: true })
+        .locator("..")
+        .getAttribute("id");
+      if (!anchor?.startsWith("comment-"))
+        throw Error("Missing comment anchor");
+      await readerPage.goto(
+        base + previousPath + "?comment=" + anchor.slice(8),
+      );
+      const viewAll = readerPage.getByRole("link", {
+        name: "View all comments",
+      });
+      await expect(viewAll).toBeVisible();
+      const thread = readerPage
+        .getByRole("listitem")
+        .filter({ hasText: firstComment })
+        .first();
+      const postReply = async (text: string) => {
+        await thread
+          .getByRole("button", { name: "Reply", exact: true })
+          .first()
+          .click();
+        await thread.getByRole("textbox", { name: /^Reply to/ }).fill(text);
+        await thread.getByRole("button", { name: "Post reply" }).click();
+      };
+      await postReply("First visible reply " + suffix);
+      await thread.getByRole("button", { name: /^Show replies/ }).click();
+      await expect(
+        thread.getByText("First visible reply " + suffix),
+      ).toBeVisible();
+      await postReply("Approved reply while expanded " + suffix);
+      await expect(
+        thread.getByText("Approved reply while expanded " + suffix),
+      ).toBeVisible();
+      await expect(viewAll).toBeVisible();
+      await users.updateOne(
+        { _id: readerId },
+        { $set: { commentTrusted: false } },
+      );
+      await postReply("Private pending reply " + suffix);
+      await expect(
+        readerPage
+          .getByRole("status")
+          .filter({ hasText: "Comment submitted for moderation." }),
+      ).toBeVisible();
+      await expect(
+        thread.getByText("Private pending reply " + suffix),
+      ).toHaveCount(0);
+      expect(
+        await (await request.get(base + previousPath)).text(),
+      ).not.toContain("Private pending reply " + suffix);
       await scan(readerPage);
       expect(
         await readerPage.evaluate(() => document.documentElement.scrollWidth),
@@ -894,6 +961,15 @@ test("creates and edits private drafts, manages taxonomy, duplicates content, an
       const older = await request.get(base + previousPath, { maxRedirects: 0 });
       expect(older.status()).toBe(308);
       expect(older.headers().location).toBe(nextPath);
+      const discussionQuery = "?comment=" + articleId + "&view=1&view=2";
+      const deepLink = await request.get(
+        base + previousPath + discussionQuery,
+        {
+          maxRedirects: 0,
+        },
+      );
+      expect(deepLink.status()).toBe(308);
+      expect(deepLink.headers().location).toBe(nextPath + discussionQuery);
       const onlineReading = await context.newPage();
       try {
         const recorded = onlineReading.waitForResponse(

@@ -167,8 +167,14 @@ export function publicHttp({ database, configured, origin, media }: Options) {
       res.status(404);
       return next();
     }
-    if (result.alias)
-      return res.redirect(308, "/articles/" + result.row.liveSummary!.slug);
+    if (result.alias) {
+      const queryStart = req.originalUrl.indexOf("?");
+      const query = queryStart === -1 ? "" : req.originalUrl.slice(queryStart);
+      return res.redirect(
+        308,
+        "/articles/" + result.row.liveSummary!.slug + query,
+      );
+    }
     return next();
   });
   web.get(

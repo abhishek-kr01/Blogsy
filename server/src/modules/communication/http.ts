@@ -51,6 +51,7 @@ type Anonymous = <T extends z.ZodType>(
     user: User | undefined,
     session: mongo.ClientSession,
   ) => Promise<unknown>,
+  body?: "text",
 ) => void;
 
 export function registerCommunication(
@@ -79,6 +80,7 @@ export function registerCommunication(
     },
     201,
     { action: "feedback-submit", limit: 8 },
+    "text",
   );
   get("/me/suggestions/:id", "reader", (db, req, actor) =>
     feedback(db).detail(id(req), actor!.user._id),
@@ -113,6 +115,9 @@ export function registerCommunication(
     "owner",
     (db, input, req, actor, session) =>
       feedback(db).update(actor._id, id(req), input, session),
+    200,
+    undefined,
+    "text",
   );
 
   anonymous(
@@ -137,6 +142,7 @@ export function registerCommunication(
         },
         session,
       ),
+    "text",
   );
   get("/admin/contact", "owner", (db, req) => {
     const { status, item, ...pagination } = query(
@@ -253,6 +259,8 @@ export function registerCommunication(
     (db, input, _req, actor, session) =>
       campaign(db).create(actor._id, withArticle(input), session),
     201,
+    undefined,
+    "text",
   );
   write(
     "patch",
@@ -261,6 +269,9 @@ export function registerCommunication(
     "owner",
     (db, { expectedVersion, ...input }, req, _actor, session) =>
       campaign(db).edit(id(req), withArticle(input), expectedVersion, session),
+    200,
+    undefined,
+    "text",
   );
   write(
     "post",

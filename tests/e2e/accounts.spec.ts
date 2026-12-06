@@ -134,6 +134,11 @@ test("completes verification, reader sign-in and sign-out, and password recovery
     .click();
   const history = page.getByRole("switch", { name: "Record reading history" });
   await expect(history).not.toBeChecked();
+  const clearHistory = page.getByRole("button", { name: "Clear all history" });
+  await expect(clearHistory).toBeEnabled();
+  page.once("dialog", (dialog) => dialog.accept());
+  await clearHistory.click();
+  await expect(page.getByText("Reading history cleared.")).toBeVisible();
   await history.focus();
   await history.press("Space");
   await expect(history).toBeChecked();

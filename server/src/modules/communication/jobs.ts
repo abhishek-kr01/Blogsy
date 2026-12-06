@@ -2,6 +2,7 @@ import { readSettings } from "../administration/settings.ts";
 import { createElement as h } from "react";
 import { render } from "@react-email/render";
 import { mongo } from "mongoose";
+import { AccountError } from "../auth/account.ts";
 import { day, decryptToken, opaqueToken } from "../auth/crypto.ts";
 import type { MailTransport } from "../auth/mail.ts";
 import type { AuthSettings } from "../auth/settings.ts";
@@ -34,6 +35,19 @@ const backoff = (attempt: number, retryAfter?: number) =>
         30_000 * 2 ** Math.max(0, attempt - 1),
       ),
   );
+
+async function visibleArticle(
+  db: mongo.Db,
+  id: mongo.ObjectId,
+  session?: mongo.ClientSession,
+) {
+  try {
+    return await library(db).liveArticle(id, session);
+  } catch (error) {
+    if (error instanceof AccountError && error.status === 404) return null;
+    throw error;
+  }
+}
 
 async function email(
   content: FrozenContent,
@@ -196,6 +210,15 @@ export async function processCommunication(
   );
   if (job) {
     const fence = { _id: job._id, claimToken, leaseUntil: { $gt: new Date() } };
+    const retry = () =>
+      jobs.updateOne(fence, {
+        $set: {
+          state: "RETRY",
+          runAt: backoff(job.attempts),
+          lastError: "PROCESSING_RETRY",
+        },
+        $unset: { claimToken: "", leaseUntil: "" },
+      });
     if (job.type === "M5_EXPAND" || job.type === "M5_PUBLICATION") {
       try {
         await client.withSession((session) =>
@@ -269,9 +292,7 @@ export async function processCommunication(
                 );
               }
             } else {
-              const article = await library(db)
-                .liveArticle(job.target, session)
-                .catch(() => null);
+              const article = await visibleArticle(db, job.target, session);
               if (article) {
                 const rows = await users
                   .find(
@@ -330,14 +351,7 @@ export async function processCommunication(
           }),
         );
       } catch {
-        await jobs.updateOne(fence, {
-          $set: {
-            state: "RETRY",
-            runAt: backoff(job.attempts),
-            lastError: "PROCESSING_RETRY",
-          },
-          $unset: { claimToken: "", leaseUntil: "" },
-        });
+        await retry();
       }
     } else {
       let to: string | undefined;
@@ -407,12 +421,15 @@ export async function processCommunication(
             : await db
                 .collection("suggestions")
                 .findOne({ _id: notice.targetId, userId: notice.recipientId });
-          const visible =
-            reply && target && "articleId" in target
-              ? await library(db)
-                  .liveArticle(target.articleId)
-                  .catch(() => null)
-              : !reply && target;
+          let visible = !reply && Boolean(target);
+          if (reply && target && "articleId" in target) {
+            try {
+              visible = Boolean(await visibleArticle(db, target.articleId));
+            } catch {
+              await retry();
+              return;
+            }
+          }
           if (recipient && visible) {
             to = recipient.email;
             content = {

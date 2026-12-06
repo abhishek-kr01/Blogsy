@@ -3,7 +3,7 @@ import { mongo } from "mongoose";
 import { generate } from "otplib";
 import pino from "pino";
 import request from "supertest";
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { createApp } from "../../src/app.ts";
 import { administrator } from "../../src/modules/auth/admin.ts";
 import { authRouter } from "../../src/modules/auth/http.ts";
@@ -12,12 +12,16 @@ import { provisionOwner } from "../../src/modules/auth/owner.ts";
 import { createAuthService } from "../../src/modules/auth/service.ts";
 import { loadAuthSettings } from "../../src/modules/auth/settings.ts";
 import { authCollections, migrateAuth } from "../../src/modules/auth/store.ts";
-import { migrateCommunity } from "../../src/modules/community/store.ts";
+import {
+  communityCollections,
+  migrateCommunity,
+} from "../../src/modules/community/store.ts";
 import { migrateEditorial } from "../../src/modules/editorial/store.ts";
 import { processCommunication } from "../../src/modules/communication/jobs.ts";
 import {
   communications,
   migrateCommunication,
+  queueCommunication,
 } from "../../src/modules/communication/store.ts";
 import {
   addressKey,
@@ -226,7 +230,7 @@ it("keeps suggestions and contact private and delivers an optional owner respons
   const contact = {
     email: "reader@example.test",
     subject: "Private bug",
-    message: "Steps to reproduce.",
+    message: "é".repeat(4000),
     kind: "BUG",
   };
   expect((await mutate("post", "/contact", contact, readerCookie)).status).toBe(
@@ -304,16 +308,17 @@ it("confirms consent, freezes dispatch, suppresses duplicate and withdrawn sends
     "ACTIVE",
   );
   const campaignRoot = "/admin/newsletter/campaigns";
+  const message = "é".repeat(12_000);
   const created = await mutate(
     "post",
     campaignRoot,
-    { subject: "Issue one", message: "A custom newsletter." },
+    { subject: "Issue one", message },
     ownerCookie,
   );
   expect(created.status).toBe(201);
   const path = campaignRoot + "/" + created.body.data.id;
   expect((await get(path, ownerCookie)).body.data.preview.message).toBe(
-    "A custom newsletter.",
+    message,
   );
   expect(
     (
@@ -558,6 +563,78 @@ it("confirms consent, freezes dispatch, suppresses duplicate and withdrawn sends
     sent.filter(({ key }) => key.startsWith("campaign-delivery:")),
   ).toHaveLength(deliveryAttempts);
 });
+
+it.each(["PUBLICATION", "NOTICE"] as const)(
+  "retries %s when article visibility cannot be checked",
+  async (kind) => {
+    const { jobs } = communications(db);
+    const articleId = new mongo.ObjectId();
+    let target = articleId;
+    if (kind === "NOTICE") {
+      const { comments, notifications } = communityCollections(db);
+      const reader = (await authCollections(db).users.findOne({
+        email: "reader@example.test",
+      }))!;
+      const comment = await comments.insertOne({
+        articleId,
+        authorRoleSnapshot: "ADMIN",
+        rootId: null,
+        status: "APPROVED",
+        visibleText: "Synthetic reply",
+        version: 1,
+        createdAt: new Date(),
+      });
+      target = (
+        await notifications.insertOne({
+          recipientId: reader._id,
+          targetId: comment.insertedId,
+          type: "REPLY",
+          dedupeKey: "reply:" + comment.insertedId,
+          createdAt: new Date(),
+          expiresAt: new Date(Date.now() + 60_000),
+        })
+      ).insertedId;
+    }
+    const id = await client.withSession((session) =>
+      queueCommunication(
+        db,
+        kind,
+        "visibility-test:" + target,
+        target,
+        session,
+      ),
+    );
+    const makeDue = () =>
+      jobs.updateOne({ _id: id }, { $set: { runAt: new Date(0) } });
+    await makeDue();
+    const transport = vi.fn<MailTransport>().mockResolvedValue({
+      state: "SUCCEEDED",
+    });
+    const lookup = vi
+      .spyOn(mongo.AggregationCursor.prototype, "toArray")
+      .mockRejectedValueOnce(new Error("Temporary article lookup failure"));
+    try {
+      await processCommunication(db, client, settings, origin, transport);
+      expect(lookup).toHaveBeenCalled();
+    } finally {
+      lookup.mockRestore();
+    }
+    const deferred = await jobs.findOne({ _id: id });
+    expect(deferred).toMatchObject({
+      state: "RETRY",
+      lastError: "PROCESSING_RETRY",
+      attempts: 1,
+    });
+    expect(deferred?.runAt.getTime()).toBeGreaterThan(Date.now());
+    expect(deferred?.claimToken).toBeUndefined();
+    await makeDue();
+    await processCommunication(db, client, settings, origin, transport);
+    expect(await jobs.findOne({ _id: id })).toMatchObject({
+      state: kind === "NOTICE" ? "CANCELLED" : "SUCCEEDED",
+    });
+    expect(transport).not.toHaveBeenCalled();
+  },
+);
 
 it("backs off after a confirmed throttle, uses the same delivery key, and cancels queued work", async () => {
   const email = "retry@example.test";

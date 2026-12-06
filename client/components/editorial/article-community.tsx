@@ -125,7 +125,7 @@ export function ArticleCommunity({
     );
   }
   async function post(text: string, replyToId?: string) {
-    const result = await accountRequest<{ status: string }>(
+    const result = await accountRequest<{ id: string; status: string }>(
       base + "/comments",
       "POST",
       { text, replyToId },
@@ -136,7 +136,29 @@ export function ArticleCommunity({
         : "Comment posted.",
     );
     try {
-      await load(1);
+      if (!replyToId) await load(1);
+      else if (result.status === "APPROVED") {
+        const refreshed = await accountRequest<DiscussionPage>(
+          base + "/comments?focus=" + result.id,
+          "GET",
+        );
+        const root = refreshed.items[0];
+        const reply = refreshed.focusedReply;
+        if (root && reply?.id === result.id) {
+          setDiscussion(
+            (current) =>
+              current && {
+                ...current,
+                items: current.items.map((item) =>
+                  item.id === root.id
+                    ? { ...item, replies: root.replies }
+                    : item,
+                ),
+              },
+          );
+          return reply;
+        }
+      }
     } catch (cause) {
       setError(authError(cause));
     }
@@ -196,7 +218,9 @@ export function ArticleCommunity({
               <CommentForm
                 label="Write a comment"
                 submit="Post comment"
-                onSubmit={(text) => post(text)}
+                onSubmit={async (text) => {
+                  await post(text);
+                }}
               />
             ) : (
               <Link href={signIn} className="ds-label underline">
@@ -355,14 +379,29 @@ function Thread({
   member: boolean;
   canReply: boolean;
   focusedReply?: DiscussionComment;
-  post: (text: string, replyToId: string) => Promise<void>;
+  post: (
+    text: string,
+    replyToId: string,
+  ) => Promise<DiscussionComment | undefined>;
 }) {
   const [replies, setReplies] = useState<DiscussionComment[] | null>(null);
+  const [postedReplies, setPostedReplies] = useState<DiscussionComment[]>([]);
   const [page, setPage] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [more, setMore] = useState(false);
-  const shown = replies ?? (focusedReply ? [focusedReply] : []);
+  const loaded = replies ?? (focusedReply ? [focusedReply] : []);
+  const shown = [
+    ...loaded,
+    ...postedReplies.filter(
+      (reply) => !loaded.some(({ id }) => id === reply.id),
+    ),
+  ];
+  async function postReply(text: string, replyToId: string) {
+    const reply = await post(text, replyToId);
+    if (reply && (replies || focusedReply))
+      setPostedReplies((old) => [...old, reply]);
+  }
   async function load(next: number) {
     setBusy(true);
     setError("");
@@ -382,7 +421,12 @@ function Thread({
   }
   return (
     <li className="grid gap-3 rounded-lg border border-border bg-card p-4">
-      <Comment item={item} member={member} canReply={canReply} post={post} />
+      <Comment
+        item={item}
+        member={member}
+        canReply={canReply}
+        post={postReply}
+      />
       {(!!item.replies || replies) && !replies && (
         <Button
           className="w-fit"
@@ -401,7 +445,7 @@ function Thread({
                 item={reply}
                 member={member}
                 canReply={canReply}
-                post={post}
+                post={postReply}
               />
             </li>
           ))}
