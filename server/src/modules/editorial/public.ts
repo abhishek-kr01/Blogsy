@@ -387,6 +387,21 @@ export function publicEditorial(db: mongo.Db) {
     resolve,
     related,
     kindEntries,
+    async homepageCategories() {
+      const entries = await taxonomy("categories")
+        .find(
+          { active: true },
+          { ...options, projection: { name: 1, slug: 1, description: 1 } },
+        )
+        .sort({ nameNormalized: 1, _id: 1 })
+        .limit(6)
+        .toArray();
+      return entries.map(({ name, slug, description }) => ({
+        name,
+        description,
+        href: "/categories/" + slug,
+      }));
+    },
     async detail(slug: string): Promise<{
       canonicalSlug: string;
       alias: boolean;

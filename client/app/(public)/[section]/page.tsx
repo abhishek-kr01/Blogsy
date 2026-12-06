@@ -3,6 +3,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { publicationSettings } from "@/lib/publication";
 import { PublicCommunicationForm } from "@/components/experience/public-communication";
+import { PublicationAuthor } from "@/components/experience/publication";
 import {
   legalDestinations,
   publicationDestinations,
@@ -17,7 +18,7 @@ const sections = [
 
 const sectionCopy: Record<string, string> = {
   about:
-    "Blogsy is an independent publication about software, artificial intelligence, and craft.",
+    "Blogsy is an independent publication about building software, making sense of technology and AI, and learning throughout a career. It shares practical lessons from experience and makes room for thoughtful discussion about what works and what to try next.",
   newsletter:
     "Receive new essays and publication updates by email when the author sends a newsletter.",
   support:
@@ -68,14 +69,11 @@ export default async function PublicSection({
       )}
       {section === "about" && (settings?.authorName || settings?.authorBio) && (
         <section className="grid gap-2">
-          <h2 className="ds-ui-heading">
-            {settings.authorName || "About the author"}
-          </h2>
-          {settings.authorBio && (
-            <p className="whitespace-pre-wrap break-words">
-              {settings.authorBio}
-            </p>
-          )}
+          <h2 className="ds-editorial-heading">Meet the author</h2>
+          <PublicationAuthor
+            name={settings.authorName}
+            bio={settings.authorBio}
+          />
         </section>
       )}
       {(section === "newsletter" || section === "contact") && (

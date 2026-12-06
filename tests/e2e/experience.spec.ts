@@ -44,6 +44,73 @@ test("serves the fresh publication and keeps M1C specimens out of production", a
   }
 });
 
+test("keeps the empty homepage useful and accessible in both themes", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/");
+  const main = page.getByRole("main");
+  await expect(main.getByRole("heading", { level: 1 })).toHaveText(
+    "Ideas worth putting into practice.",
+  );
+  await expect(
+    main.getByRole("link", { name: "Explore Articles" }),
+  ).toHaveAttribute("href", "/articles");
+  await expect(
+    main.getByRole("link", { name: "About Blogsy", exact: true }),
+  ).toHaveAttribute("href", "/about");
+  for (const heading of [
+    "Explore topics",
+    "Technology & AI",
+    "Why Blogsy?",
+    "Meet the author",
+    "Newsletter",
+  ]) {
+    await expect(
+      main.getByRole("heading", { name: heading, exact: true }),
+    ).toBeVisible();
+  }
+  await expect(main.getByText("No articles published yet")).toBeVisible();
+  await expect(
+    main.getByText("Subscriptions are temporarily unavailable.", {
+      exact: false,
+    }),
+  ).toBeVisible();
+  await expect(
+    main.getByRole("heading", { name: /featured article|popular/i }),
+  ).toHaveCount(0);
+  await expect(main.getByText("Abhishek Kumar")).toHaveCount(0);
+
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    for (const width of [320, 390, 768, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth),
+      ).toBeLessThanOrEqual(width);
+      if (
+        (colorScheme === "light" && width === 1440) ||
+        (colorScheme === "dark" && width === 390)
+      ) {
+        await page.screenshot({
+          path: testInfo.outputPath(`home-${colorScheme}.png`),
+          fullPage: true,
+          animations: "disabled",
+        });
+        await page.addScriptTag({ content: axeCore.source });
+        const violations = await page.evaluate(async () => {
+          const { axe } = globalThis as unknown as { axe: typeof axeCore };
+          return (
+            await axe.run(document, {
+              runOnly: ["wcag2a", "wcag2aa", "wcag21aa"],
+            })
+          ).violations.map(({ id }) => id);
+        });
+        expect(violations).toEqual([]);
+      }
+    }
+  }
+});
+
 test("presents collection filters, pagination and feedback on development data", async ({
   page,
 }) => {

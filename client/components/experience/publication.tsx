@@ -28,6 +28,29 @@ export function PublicationHeading({
   );
 }
 
+export function PublicationAuthor({
+  name,
+  bio,
+  brief = false,
+}: {
+  name?: string;
+  bio?: string;
+  brief?: boolean;
+}) {
+  return (
+    <>
+      {name && <p className="ds-ui-heading break-words">{name}</p>}
+      {(bio || !name) && (
+        <p
+          className={`ds-ui whitespace-pre-wrap break-words text-muted-foreground${brief ? " line-clamp-4" : ""}`}
+        >
+          {bio || "Blogsy is written and edited by one author."}
+        </p>
+      )}
+    </>
+  );
+}
+
 export function StoryCard({
   article,
   featured = false,

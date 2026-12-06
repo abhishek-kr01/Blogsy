@@ -24,9 +24,11 @@ const date = (iso: string) =>
 export function PublishedCard({
   story,
   featured = false,
+  heading = "h2",
 }: {
   story: PublicCard;
   featured?: boolean;
+  heading?: "h2" | "h3";
 }) {
   return (
     <ArticleCard
@@ -35,7 +37,7 @@ export function PublishedCard({
       excerpt={story.excerpt}
       topic={story.category?.name}
       cover={story.cover ? { ...story.cover, unoptimized: true } : undefined}
-      heading="h2"
+      heading={heading}
       variant={featured ? "featured" : "standard"}
       metadata={
         <ArticleMetadata
@@ -76,11 +78,17 @@ export function TopicGrid({ items }: { items: PublicTopic[] }) {
     </ul>
   );
 }
-export function CardGrid({ items }: { items: PublicCard[] }) {
+export function CardGrid({
+  items,
+  heading,
+}: {
+  items: PublicCard[];
+  heading?: "h2" | "h3";
+}) {
   return (
     <div className="grid items-start gap-4 sm:grid-cols-2">
       {items.map((story) => (
-        <PublishedCard story={story} key={story.id} />
+        <PublishedCard story={story} heading={heading} key={story.id} />
       ))}
     </div>
   );

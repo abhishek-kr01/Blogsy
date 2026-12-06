@@ -46,6 +46,10 @@ export const article = (slug: string) =>
   );
 export const terms = (kind: string, query = "") =>
   getPublic<EditorialPage<PublicTopic>>("/" + kind + query);
+export const homepageTopics = () =>
+  getPublic<{ items: Pick<PublicTopic, "name" | "description" | "href">[] }>(
+    "/publication/topics",
+  );
 export const publicationSettings = () =>
   getPublic<{
     name: string;

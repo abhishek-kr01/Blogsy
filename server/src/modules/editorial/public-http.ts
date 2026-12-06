@@ -108,6 +108,10 @@ export function publicHttp({ database, configured, origin, media }: Options) {
     if (!result) throw absent();
     return ok(res, result);
   });
+  api.get("/publication/topics", async (_req, res) => {
+    const items = (await (await service())?.homepageCategories()) ?? [];
+    return ok(res, { items });
+  });
   for (const kind of publicKinds) {
     api.get("/" + kind, async (req, res) => {
       const query = filters(req);

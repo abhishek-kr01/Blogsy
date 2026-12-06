@@ -3,7 +3,7 @@ import { LoaderCircle } from "lucide-react";
 import type { ComponentProps } from "react";
 import { cn } from "@/lib/utils";
 
-const buttonVariants = cva(
+export const buttonVariants = cva(
   "ds-control ds-label relative inline-flex shrink-0 items-center justify-center gap-2 rounded-md px-4 disabled:bg-disabled disabled:text-disabled-foreground [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {

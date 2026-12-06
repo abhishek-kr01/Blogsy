@@ -27,10 +27,17 @@ test("submits private contact and confirms a guest newsletter subscription", asy
   expect((await request.get(base + "/api/v1/admin/contact")).status()).toBe(
     401,
   );
-  await page.goto(base + "/newsletter");
-  await page.getByLabel("Email address").fill(email);
-  await page.getByRole("checkbox", { name: /agree to receive/ }).check();
-  await page.getByRole("button", { name: "Subscribe", exact: true }).click();
+  await page.goto(base + "/");
+  const newsletter = page.getByRole("region", { name: "Newsletter" });
+  await newsletter.getByLabel("Email address").fill(email);
+  const consent = newsletter.getByRole("checkbox", {
+    name: /agree to receive/,
+  });
+  await expect(consent).not.toBeChecked();
+  await consent.check();
+  await newsletter
+    .getByRole("button", { name: "Subscribe", exact: true })
+    .click();
   await expect(
     page.getByText("Check your inbox", { exact: true }),
   ).toBeVisible();
