@@ -2,6 +2,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import Image from "next/image";
 import { publicationSettings } from "@/lib/publication";
+import { publicMetadata } from "@/lib/public-metadata";
 import { PublicCommunicationForm } from "@/components/experience/public-communication";
 import { PublicationAuthor } from "@/components/experience/publication";
 import {
@@ -30,6 +31,14 @@ const sectionCopy: Record<string, string> = {
   "community-guidelines":
     "The publication’s community guidelines have not been published yet.",
 };
+
+export async function generateMetadata({ params }: PageProps<"/[section]">) {
+  if ((await params).section !== "about") return {};
+  return publicMetadata("/about", {
+    title: "About",
+    description: sectionCopy.about,
+  });
+}
 
 export default async function PublicSection({
   params,

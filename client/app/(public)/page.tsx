@@ -24,6 +24,10 @@ import {
 import { PublicCommunicationForm } from "@/components/experience/public-communication";
 import { buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/feedback";
+import { publicMetadata } from "@/lib/public-metadata";
+
+const publicationDescription =
+  "An independent publication about building software, making sense of technology and AI, and learning throughout a career.";
 
 const editorialInterests = [
   [
@@ -42,13 +46,15 @@ const editorialInterests = [
 
 export async function generateMetadata(): Promise<Metadata> {
   const settings = await publicationSettings();
-  return settings?.configured
-    ? {
-        title: { absolute: settings.seoTitle || settings.name },
-        description:
-          settings.seoDescription || settings.description || undefined,
-      }
-    : {};
+  return publicMetadata("/", {
+    ...(settings?.configured && {
+      title: { absolute: settings.seoTitle || settings.name },
+    }),
+    description:
+      settings?.seoDescription ||
+      settings?.description ||
+      publicationDescription,
+  });
 }
 
 async function HomeContent({
@@ -105,8 +111,7 @@ async function HomeContent({
           Ideas worth putting into practice.
         </h1>
         <p className="ds-prose max-w-[var(--reading-width)] text-muted-foreground">
-          {settings?.description ||
-            "An independent publication about building software, making sense of technology and AI, and learning throughout a career."}
+          {settings?.description || publicationDescription}
         </p>
         <div className="flex flex-wrap gap-3">
           <Link

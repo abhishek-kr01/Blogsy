@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import Image from "next/image";
-import { terms, term, origin } from "@/lib/publication";
+import { terms, term } from "@/lib/publication";
+import { publicMetadata } from "@/lib/public-metadata";
 import {
   CardGrid,
   Paging,
@@ -135,13 +136,20 @@ export async function TopicDetail({
 export async function topicMetadata(
   kind: Kind,
   slug: string,
+  page: unknown,
 ): Promise<Metadata> {
-  const result = await term(kind, slug, "?limit=1");
+  const currentPage = pageOf(page);
+  const result = await term(kind, slug, "?page=" + currentPage);
   return result
-    ? {
-        title: result.topic.name,
-        description: result.topic.description,
-        alternates: { canonical: origin() + result.topic.href },
-      }
+    ? publicMetadata(
+        result.topic.href,
+        {
+          title: result.topic.name,
+          description:
+            result.topic.description ||
+            "Published articles in this collection.",
+        },
+        result.total > 0 && currentPage === 1,
+      )
     : { robots: { index: false, follow: false } };
 }
