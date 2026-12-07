@@ -30,12 +30,12 @@ async function scan(page: Page) {
   expect(
     await page.evaluate(async () => {
       const { axe } = globalThis as unknown as { axe: typeof axeCore };
-      const openDialogs = Array.from(document.querySelectorAll("dialog[open]"));
-      await Promise.allSettled(
-        openDialogs.flatMap((dialog) =>
-          dialog.getAnimations().map((animation) => animation.finished),
-        ),
-      );
+      // Measure contrast after finite transitions have settled.
+      const transitions = document.getAnimations().filter((animation) => {
+        const endTime = animation.effect?.getComputedTiming().endTime;
+        return endTime !== undefined && Number.isFinite(endTime);
+      });
+      await Promise.allSettled(transitions.map(({ finished }) => finished));
       const { violations } = await axe.run(document, {
         runOnly: ["wcag2a", "wcag2aa", "wcag21aa"],
       });
