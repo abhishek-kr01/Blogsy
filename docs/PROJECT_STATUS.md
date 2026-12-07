@@ -1,5 +1,13 @@
 # Blogsy V2 status
 
+## v2.0.0 production release
+
+Blogsy V2 is live at [blogsy.poddarji.com](https://blogsy.poddarji.com) on Render Free. The owner confirmed production functional testing passed and approved the release on December 8, 2026. The approved production application baseline includes the public SEO correction and Google sign-in branding through [PR #3](https://github.com/abhishek-kr01/Blogsy/pull/3). The release documentation carries the same application code.
+
+The 15 launch articles were published through Studio. Independent anonymous checks verified all 15 public pages, on-site search, the sitemap, five category pages, 31 tag pages, and 22 public images, along with article SEO and sharing metadata. [Release notes](RELEASE_NOTES.md) · [Operations and recovery](technical/M8_RELEASE_READINESS.md)
+
+The milestone records below preserve the observations and open items from the time each milestone was reviewed. The current operations follow-up remains separate from the approved production release.
+
 ## M0 foundation
 
 **M0 is complete on `dev`.** The approved foundation and its three review remediations are in [`ac5ad34`](https://github.com/abhishek-kr01/Blogsy/commit/ac5ad340cbb11682aaa8663a286aaedf81a82bf8). Hosted Foundation CI passed on [`5a5715c`](https://github.com/abhishek-kr01/Blogsy/commit/5a5715c2d46eb6aa4eceae78e5a77ddbe074a879), including 14 unit, 8 integration, and 4 Playwright tests. [Hosted run](https://github.com/abhishek-kr01/Blogsy/actions/runs/47193823803)
@@ -100,13 +108,13 @@ Live Gemini verification remains open for release. It covers the selected model 
 
 ## M8 release readiness
 
-**Blogsy V2 local development and verification are approved and closed on `dev`. Release approval remains open.** The approved baseline passed 155 local regression tests, the production build and dependency audit. Local production-mode smoke, performance sampling, cold backup restoration and the tagged V1 rollback drill also passed. The root environment template and the [M8 release-readiness record](technical/M8_RELEASE_READINESS.md) document the results, hosting estimate, setup, rollback and outstanding owner checks. Live integrations are deferred until the owner configures isolated staging resources.
+**M8 local verification closed and V2 is released.** The approved local baseline passed 155 regression tests, the production build and dependency audit. The later targeted fixes, local smoke checks, fixture backup restoration and tagged V1 rollback drill remain documented in the [M8 verification record](technical/M8_RELEASE_READINESS.md). The owner completed production functional testing and approved the release.
 
-## Outstanding release verification
+## Operations follow-up
 
-- **Infrastructure and recovery.** Verify isolated Atlas and Render staging configuration, ingress, health, graceful shutdown and memory and egress sizing. Drill managed backup restoration, restore-safe account deletion, owner recovery, rollback and interrupted jobs without duplicate side effects.
-- **Identity and media.** Verify live Google sign-in, explicit account linking and recent proof. Exercise a physical authenticator and recovery codes. Verify scoped live R2 access, private previews, gated public derivatives and brand images, and withdrawal and cleanup.
-- **Resend and Gemini.** Verify sender-domain records, inbox delivery, signed webhook replay and failure outcomes, and one-click unsubscribe in supported inboxes. Verify a scoped Gemini key and selected model, structured and plain-text output, quota and timeout behavior, latency and billing.
-- **Privacy, accessibility and performance.** Approve legal, help and support copy, analytics disclosure and consent, and retention policies. Test manual assistive technology, native controls, Safari and physical mobile devices. Recheck the WebKit skip-link and drawer tab order and sidebar focus behavior in real Safari. Measure representative reading, publication and analytics workloads against the approved performance targets.
+- **Recovery.** Rehearse a representative managed Atlas and R2 restore in isolation, reapply deletion and consent records, and verify owner recovery and provider reconciliation before restoring traffic.
+- **Operational evidence.** Retain granular provider and callback evidence when available. Measure Render Free memory, egress, latency and delayed job recovery under representative load. Keep development workers off the production Atlas database.
+- **Accessibility and devices.** Record separate manual assistive-technology, actual Safari and physical mobile device checks. The pre-release WebKit findings remain useful test cases.
+- **Privacy.** Maintain owner-approved policy, retention and backup practices as the publication grows.
 
-M8 release acceptance and deployment remain pending approval.
+The [v1.0.0 tag](https://github.com/abhishek-kr01/Blogsy/tree/v1.0.0) preserves the V1 source and history.
