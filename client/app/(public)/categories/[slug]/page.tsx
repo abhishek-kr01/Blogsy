@@ -4,8 +4,13 @@ import {
 } from "@/components/experience/live-topics";
 export async function generateMetadata({
   params,
+  searchParams,
 }: PageProps<"/categories/[slug]">) {
-  return topicMetadata("categories", (await params).slug);
+  return topicMetadata(
+    "categories",
+    (await params).slug,
+    (await searchParams).page,
+  );
 }
 export default async function Page({
   params,

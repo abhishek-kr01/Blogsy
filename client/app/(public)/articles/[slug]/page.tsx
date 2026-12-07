@@ -6,6 +6,7 @@ import type { DiscussionPage } from "@blogsy/shared";
 import { ArticleCommunity } from "@/components/editorial/article-community";
 import { ArticleView } from "@/components/editorial/article-view";
 import { publicationSettings } from "@/lib/publication";
+import { publicMetadata } from "@/lib/public-metadata";
 
 const urlFor = (slug: string) => origin() + "/articles/" + slug;
 function canonicalImage(path?: string) {
@@ -27,10 +28,9 @@ export async function generateMetadata({
     settings?.seoDescription;
   const image = canonicalImage(story.socialImage);
   const url = urlFor(story.slug);
-  return {
+  return publicMetadata("/articles/" + story.slug, {
     title,
     description,
-    alternates: { canonical: url },
     openGraph: {
       type: "article",
       title,
@@ -40,7 +40,7 @@ export async function generateMetadata({
       modifiedTime: story.updatedAt,
       ...(image ? { images: [{ url: image }] } : {}),
     },
-  };
+  });
 }
 
 export default async function ArticlePage({

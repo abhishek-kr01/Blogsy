@@ -93,7 +93,10 @@ export function createApp({
     next();
   });
   app.use("/my-library", (_request, response, next) => {
-    response.set("Cache-Control", "private, no-store");
+    response.set({
+      "Cache-Control": "private, no-store",
+      "X-Robots-Tag": "noindex, nofollow",
+    });
     next();
   });
   if (publication) app.use(publication.web);

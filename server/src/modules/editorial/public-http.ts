@@ -70,6 +70,18 @@ const canonical = (origin: string, slug: string) =>
 export function publicHttp({ database, configured, origin, media }: Options) {
   const api = express.Router();
   const web = express.Router();
+  const canonicalHost = new URL(origin).hostname;
+  web.use((req, res, next) => {
+    const host = req
+      .get("host")
+      ?.toLowerCase()
+      .split(":")[0]
+      ?.replace(/\.$/, "");
+    if (host?.endsWith(".onrender.com") && host !== canonicalHost) {
+      res.set("X-Robots-Tag", "noindex, nofollow");
+    }
+    next();
+  });
   let mediaRequests = 0;
   async function service() {
     const context = await database();
@@ -214,8 +226,11 @@ export function publicHttp({ database, configured, origin, media }: Options) {
           "Disallow: /auth/",
           "Disallow: /sign-in",
           "Disallow: /sign-up",
+          "Disallow: /forgot-password",
           "Disallow: /verify-email",
           "Disallow: /reset-password",
+          "Disallow: /newsletter/confirm",
+          "Disallow: /newsletter/unsubscribe",
           "Sitemap: " + origin + "/sitemap.xml",
           "",
         ].join("\n"),
@@ -223,15 +238,20 @@ export function publicHttp({ database, configured, origin, media }: Options) {
   );
   web.get("/sitemap.xml", async (_req, res) => {
     const svc = await service();
-    const pages = ["/", "/articles", "/topics", "/series"];
+    const pages = ["/", "/articles", "/topics", "/series", "/about"];
     const articles = [];
     // Bound feed generation and use the same audited public listing as the web.
-    if (svc)
+    if (svc) {
       for (let page = 1; page <= 20; page++) {
         const list = await svc.list({ q: "", page, limit: 50 });
         articles.push(...list.items);
         if (list.items.length < 50) break;
       }
+      for (const kind of publicKinds) {
+        const { items } = await svc.kindEntries(kind, 1, 1000);
+        pages.push(...items.map((item) => item.href));
+      }
+    }
     return noStore(res)
       .type("application/xml")
       .send(
@@ -260,7 +280,7 @@ export function publicHttp({ database, configured, origin, media }: Options) {
       .send(
         '<?xml version="1.0" encoding="UTF-8"?>' +
           '<rss version="2.0"><channel><title>Blogsy</title><link>' +
-          xml(origin) +
+          xml(origin + "/") +
           "</link><description>Latest Blogsy articles</description>" +
           (result?.items ?? [])
             .map((item) => {
