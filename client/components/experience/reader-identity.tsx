@@ -9,6 +9,7 @@ import {
   verificationToken,
   verifyInput,
 } from "@blogsy/shared";
+import Image from "next/image";
 import Link from "next/link";
 import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { flushSync } from "react-dom";
@@ -18,6 +19,7 @@ import { Alert } from "@/components/ui/feedback";
 import { PasswordInput } from "@/components/ui/password-input";
 import { authError, authRequest } from "@/lib/auth-request";
 import { CredentialsFields } from "./credentials-fields";
+import styles from "./reader-identity.module.css";
 
 type Mode =
   "sign-in" | "sign-up" | "verify-email" | "forgot-password" | "reset-password";
@@ -195,7 +197,19 @@ export function ReaderIdentity({
               name="returnTo"
               value={safeReaderReturn(returnTo)}
             />
-            <Button type="submit" variant="outline" className="w-full">
+            <Button
+              type="submit"
+              variant="outline"
+              className={`${styles.googleButton} w-full border-[#747775] bg-white px-3 text-[#1f1f1f] hover:bg-[#f2f2f2] dark:border-[#8e918f] dark:bg-[#131314] dark:text-[#e3e3e3] dark:hover:bg-[#262627] [&>span]:gap-2.5`}
+            >
+              <Image
+                src="/google-signin-g.png"
+                alt=""
+                width={18}
+                height={18}
+                className="size-[18px] shrink-0 object-contain"
+                unoptimized
+              />
               Continue with Google
             </Button>
           </form>
